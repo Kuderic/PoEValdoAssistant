@@ -390,7 +390,9 @@ a super jackpot that also clears `alerts.mega_jackpot_min_net` /
 (mega, super, jackpot, generic, yield or recency). The overlay styles all
 three tiers through one `_Tier` palette (magenta, gold, cyan for mega).
 Each tier plays its own fanfare once (sound kinds `jackpot` / `super` /
-`mega`; the mega fanfare is a faster three-octave run into a bigger chord,
+`mega`; the mega fanfare is built to be unmissable: `SHORT_LEVELS` 0.21
+vs 0.13 (~4dB louder), ~2s vs ~1.1s, a chord hit at 0ms, three rising
+overlapping chord hits 0.14s apart and a big high chord over a low root;
 `Alarm04.wav` in the Windows style), and `alert_sound` picks the highest
 tier in a batch.
 None of this touches the click path: one press is still one travel.
@@ -838,20 +840,31 @@ rule is untouched.
   the overlay's `_Tier.accent`: magenta jackpot, gold super, cyan mega;
   "" = a normal alert, `MARK` green), the same colour the app paints that
   tier. With several boxes each gets a number badge (1 = traveled to), as
-  same-tier boxes share a colour. Its label sits right on top of the box,
-  in its colour (`_box_label`): number (★ on 1), reward name
-  (`ShopSpot.caption`) and tab, then `ShopSpot.tag` (`overlay._shop_tag`:
-  price · EV · difficulty, the price alone for a non-Valdo listing). It is
-  nudged back inside the window when the box hugs an edge. There is no
-  separate list above the shop any more; only the calibration Test still
-  writes a line there.
+  same-tier boxes share a colour. Each box has a card (`_card`): a header
+  band in the tier colour with the number (when several) and
+  `ShopSpot.title` (the overlay's tier title: "★ JACKPOT", "★★ SUPER
+  JACKPOT", "★★★ SUPER MEGA JACKPOT"; no band for a single normal box),
+  then `caption` (reward) and `price`, then `stats` (`overlay._shop_stats`:
+  EV · Score · Diff as the alert card shows them, empty for a non-Valdo
+  listing). The tab name is left out. `place_cards` places them in
+  priority order (the traveled item, then the higher tiers): a card never
+  overlaps another card or ANY marked box and stays inside the window. It
+  tries the spots around its box (above, below, flush left/right, beside)
+  and is joined by a pointer (`_pointer`); when the boxes are packed too
+  tight, it goes in the margin beside the shop grid, as near its box's
+  height as fits, joined by a line ending in a dot in its box's middle
+  (`_leader`; the dot says which box when the line crosses a neighbour).
+  Cards are raised over every line. `draw` does all of this without
+  touching the window, so it can be tested and previewed off screen; only
+  the calibration Test writes a line above the shop.
 - **Box labels in the app**: while `ShopMarker.boxes(now)` (the spots armed
   or on screen) holds two or more, the overlay maps listing id -> box
   number (`_shop_refresh_boxes`, re-run on arm/add/show/hide and every
   250ms tick while armed or up) and re-renders: the alert card's stash line
   reads "Box N · where" in the box colour, the mini grid fills its cell in
   that colour and outlines the seller's other marked cells in the same tab,
-  runner bands get a coloured number badge, and feed rows end `▣ box N`.
+  runner bands get a coloured number badge, and feed rows get a coloured `BOX N` badge over their AGE column (mid row:
+  a tag after the reward name was cut off by the window edge).
   One box is never ambiguous, so it gets no label.
 - **When** (`shopgrid.ShopMarker`, fed by the overlay): the `Traveled` view
   supplies the item and an ok `ClickOutcome` for the same listing arms

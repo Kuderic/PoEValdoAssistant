@@ -170,15 +170,19 @@ def save(path: Path, enabled: bool, grid: ShopGrid | None) -> None:
 @dataclass(frozen=True)
 class ShopSpot:
     """One item to mark: its listing, the seller's tab and its 0-based cell,
-    the reward's name and the tag drawn right above its box ("80d · +42d EV
-    · diff 144"), and its alert tier's colour ("" = a normal alert)."""
+    and what its card over the game says: the reward's name, the price, the
+    stats line ("EV +42d · Score +76 · Diff 55"), the tier's title
+    ("★ JACKPOT", "" for a normal alert) and the tier's colour ("" =
+    a normal alert's green)."""
 
     listing_id: str
     tab: str
     x: int
     y: int
     caption: str = ""
-    tag: str = ""
+    price: str = ""
+    stats: str = ""
+    title: str = ""
     colour: str = ""
 
 

@@ -36,10 +36,14 @@ ROUTINE = ("valdo", "generic")
 JACKPOTS = ("jackpot", "super", "mega")
 STYLES = ("short", "jingle")
 # the longest each may run: routine alerts short enough not to wait for
-MAX_S = {"short": 0.35, "jingle": 0.5, "fanfare": 1.3}
+# the super mega fanfare is longer on purpose: the rare one that must not
+# be missed
+MAX_S = {"short": 0.35, "jingle": 0.5, "fanfare": 1.3, "mega": 2.1}
 
 
 def longest(kind: str, style: str) -> float:
+    if kind == "mega":
+        return MAX_S["mega"]
     return MAX_S["fanfare" if kind in JACKPOTS else style]
 
 
@@ -97,8 +101,12 @@ def test_a_jackpot_plays_a_fanfare_not_a_repeated_beep(kind, style):
     """Overlapping notes that rise and ring together: the sound never
     falls back to silence between notes, as a repeated beep does."""
     table = sound.CHIME_FANFARE_NOTES if style == "jingle" else sound.FANFARE_NOTES
-    freqs = [f for f, *_ in table[kind]]
-    assert freqs == sorted(freqs) and len(freqs) >= 4
+    notes = table[kind]
+    starts = [start for _f, start, *_ in notes]
+    assert starts == sorted(starts) and len(notes) >= 4
+    # it climbs: the chord it rings out on holds the highest note
+    last = max(starts)
+    assert max(f for f, *_ in notes) in [f for f, start, *_ in notes if start == last]
     a, rate = samples(builtin_wav(kind, style))
     win = int(rate * 0.01)
     body = a[: int(rate * 0.5)]  # the run and the start of the chord
@@ -299,3 +307,18 @@ def test_a_wav_of_your_own_is_named_on_the_button(make_overlay, tmp_path):
     ov._open_tuning()
     assert ov._jackpot_btns["jackpot"].cget("text") == "▶ your .wav"
     assert ov._jackpot_btns["super"].cget("text") == "▶ Soft jingle fanfare"
+
+
+def test_the_super_mega_fanfare_is_the_biggest():
+    """Longer and louder than the other jackpots in both built-in styles,
+    with rising chord hits before its final chord."""
+    for style in STYLES:
+        lengths = {}
+        for kind in JACKPOTS:
+            a, rate = samples(builtin_wav(kind, style))
+            lengths[kind] = len(a) / rate
+        assert lengths["mega"] >= 1.5 * max(lengths["jackpot"], lengths["super"])
+    assert SHORT_LEVELS["mega"] >= 1.5 * SHORT_LEVELS["super"]
+    for table in (sound.FANFARE_NOTES, sound.CHIME_FANFARE_NOTES):
+        hits = sorted({start for _f, start, *_ in table["mega"]})
+        assert len(hits) >= 5  # an opening hit, three more, the final chord

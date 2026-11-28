@@ -81,6 +81,9 @@ except ImportError:  # non-Windows dev machine
 DRAIN_MS = 50  # fallback poll only; <<BusWake>> makes the drain event-driven
 TICK_MS = 100
 FEED_MIN_HEIGHT = 150  # px floor for the scrollable history area
+# where a history row's AGE column starts, in characters: PRICE 8 + EV 9 +
+# SCORE 9 + DIFF 12 (see the column header and _render_feed)
+FEED_AGE_COL = 38
 SCROLLBAR_HIDE_MS = 900  # overlay scrollbar lingers this long after scrolling
 
 # The headline numbers, left to right. The price caption is rewritten per
@@ -340,19 +343,27 @@ def _shop_spot(view: AlertView) -> ShopSpot | None:
         tab,
         x,
         y,
-        _display_name(view.key or view.item_name),
-        _shop_tag(view),
-        tier.accent if tier else "",
+        caption=_display_name(view.key or view.item_name),
+        price=_shop_price(view),
+        stats=_shop_stats(view),
+        title=" ".join(tier.title.split()) if tier else "",
+        colour=tier.accent if tier else "",
     )
 
 
-def _shop_tag(view: AlertView) -> str:
-    """The line over the item's box in game: price, EV, difficulty."""
-    price = f"{view.amount:g}d" if view.currency == "divine" else f"{view.amount:g} {view.currency}"
-    if view.generic:  # no EV or difficulty for a non-Valdo listing
-        return price
-    ev = "?d EV" if view.net_div is None else f"{view.net_div:+.0f}d EV"
-    return f"{price} · {ev} · diff {view.difficulty:g}"
+def _shop_price(view: AlertView) -> str:
+    return f"{view.amount:g}d" if view.currency == "divine" else f"{view.amount:g} {view.currency}"
+
+
+def _shop_stats(view: AlertView) -> str:
+    """The card's second line in game: EV, Score and difficulty, as the
+    alert card shows them. Empty for a non-Valdo listing (none apply)."""
+    if view.generic:
+        return ""
+    ev = "?d" if view.net_div is None else f"{view.net_div:+.0f}d"
+    ratio = net_yield(view.net_div, view.difficulty)
+    score = "?" if ratio is None else f"{ratio:+.0f}"
+    return f"EV {ev}  ·  Score {score}  ·  Diff {view.difficulty:g}"
 
 
 def _tab_names(picked, total: int) -> str:
@@ -875,6 +886,9 @@ class Overlay:
         self._popup_fit_id: str | None = None
         self._popup_watch_id: str | None = None
         self._popup_closing = ""  # why it is being minimized ("key"), if it is
+        # a size set while minimized, which Tk misreports until the window
+        # is back (see _normal_size)
+        self._size_while_minimized: tuple[int, int] | None = None
         # read by the close key's hook thread (sniper.hotkey.KeyHook), so a
         # press while no pop-up shows never even reaches the bus
         self.popup_showing = threading.Event()
@@ -1560,6 +1574,11 @@ class Overlay:
         # where render-time outliers came from. Rows are packed on first
         # use and never unpacked (the deque only grows to maxlen).
         self._feed_rows: list[tk.Label] = []
+        # one per row: the in-game box's number in its colour, placed over
+        # the row's AGE column while the shop marker numbers its boxes - mid
+        # row, so it is never cut off by the window edge as a tag after the
+        # reward name was
+        self._feed_badges: list[tk.Label] = []
         self._feed_mapped = 0
         for i in range(self._feed_entries.maxlen or 1):
             row = tk.Label(
@@ -1573,11 +1592,16 @@ class Overlay:
                 pady=2,
                 cursor="hand2",
             )
-            row.bind("<Button-1>", lambda e, idx=i: self._feed_click(idx))
-            # rows sit above the canvas, so they need the wheel binding too
-            row.bind("<MouseWheel>", self._feed_wheel)
-            self._bind_tooltip(row, lambda idx=i: self._feed_mods(idx))
+            badge = tk.Label(
+                row, text="", fg=BG, font=self._font("ui", 8, "bold"), padx=5, cursor="hand2"
+            )
+            for widget in (row, badge):
+                widget.bind("<Button-1>", lambda e, idx=i: self._feed_click(idx))
+                # rows sit above the canvas, so they need the wheel binding too
+                widget.bind("<MouseWheel>", self._feed_wheel)
+                self._bind_tooltip(widget, lambda idx=i: self._feed_mods(idx))
             self._feed_rows.append(row)
+            self._feed_badges.append(badge)
 
         # the top alert is clickable too - click any listing to travel to it.
         # Every headline number is part of the same target.
@@ -1876,6 +1900,7 @@ class Overlay:
         self._font_scale = scale
         for key, f in self._fonts.items():
             f.configure(size=self._scaled(key[1]))  # key[1] is the base size
+        self._render_feed()  # the box badges sit at a measured column
 
     # ------------------------------------------------------------- rendering
 
@@ -2450,8 +2475,20 @@ class Overlay:
             return 0
 
     def _normal_size(self) -> tuple[int, int]:
-        """The window's size when not minimized (Tk reports that while
-        minimized too)."""
+        """The window's size when not minimized. Tk reports that while
+        minimized too - except a size set WHILE minimized: Windows applies
+        it when the window comes back, but until then Tk still reports the
+        old one. So a pop-up closed by minimizing (its full size restored
+        while minimized) would leave the cropped height looking like the
+        full one, and every later pop-up would "expand" to its own crop.
+        Such a size is remembered here until the window is back."""
+        if self._size_while_minimized is not None:
+            try:
+                if self._root.state() == "iconic":
+                    return self._size_while_minimized
+            except tk.TclError:
+                pass
+            self._size_while_minimized = None
         m = re.match(r"(\d+)x(\d+)", self._root.geometry())
         return (int(m[1]), int(m[2])) if m else (515, 800)
 
@@ -2541,6 +2578,11 @@ class Overlay:
         root.minsize(*MIN_SIZE)
         width, _ = self._normal_size()  # keep a width the user dragged
         root.geometry(f"{width}x{full_height}")
+        try:
+            if root.state() == "iconic":  # see _normal_size
+                self._size_while_minimized = (width, full_height)
+        except tk.TclError:
+            pass
         return True
 
     def _popup_expand(self, reason: str) -> None:
@@ -4549,12 +4591,20 @@ class Overlay:
                 note = tier.feed_note
             box = self._shop_boxes.get(e.listing_id)
             if box is not None:
-                note += f"  ▣ box {box}"
-            if e.received_monotonic > 0:
+                age = ""  # the box badge goes here
+            elif e.received_monotonic > 0:
                 age = f"{max(0, int((time.monotonic() - e.received_monotonic) / 60))}m ago"
             else:
                 age = "-"
             row = self._feed_rows[idx]
+            badge = self._feed_badges[idx]
+            if box is not None:
+                badge.config(text=f"BOX {box}", bg=self._shop_box_colours[e.listing_id])
+                # the AGE column starts after price, EV, score and difficulty
+                x = 6 + self._font("mono", 9).measure(" " * FEED_AGE_COL)
+                badge.place(x=x, rely=0.5, anchor="w")
+            elif badge.winfo_manager():
+                badge.place_forget()
             row.config(
                 text=f"{price:<8}{profit:<9}{per_100:<9}{difficulty:<12}{age:<10}"
                 f"{_display_name(e.key)}{note}",

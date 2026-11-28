@@ -415,14 +415,19 @@ own.
 game as the seller's hideout loads, so you can click it the moment the shop
 opens. The box is coloured by the alert's tier, as in the app: green for a
 normal alert, magenta for a jackpot, gold for a super jackpot, cyan for a
-super mega jackpot. Right on top of the box is its label: the reward and
-tab, then price, EV and difficulty (`Nimis · tab "7"` /
-`80d · +42d EV · diff 144`).
+super mega jackpot. Beside the box is its card: a header in the tier
+colour naming the tier (★ JACKPOT, ★★ SUPER JACKPOT, ★★★ SUPER MEGA
+JACKPOT; none for a normal alert), then the reward and price, then EV,
+Score and difficulty (`Nimis   80d` / `EV +28d · Score +52 · Diff 55`).
 **The same seller's other alerts are marked too**, each box numbered
-(1 ★ = the one you traveled to), since two of one tier share a colour. While
+(1 = the one you traveled to), since two of one tier share a colour. Cards
+never overlap each other or cover a marked box: each sits right by its box
+with a small pointer when there is room, and in the margin beside the shop
+with a line ending in a dot on its box when the boxes are packed together. While
 two or more boxes are drawn, the app labels the same listings to match: the
 alert card's stash line reads **Box N** in that box's colour, the runner-up
-bands carry a coloured number, and the recent listings show `▣ box N`.
+bands carry a coloured number, and each recent listing gets a coloured
+**BOX N** badge in its AGE column (mid row, so a narrow window never cuts it off).
 Marked:
 any of theirs that alerted in the last 3 minutes, plus any that alert while
 you're on the way or in the hideout, which are added to the marker as they
@@ -553,8 +558,9 @@ The top tier: a super jackpot that **also** clears EV ≥ 80d **and** score
 
 - an electric cyan **★★★ SUPER MEGA JACKPOT** banner, frame and TELEPORT
   button;
-- its own, biggest fanfare (a fast three-octave run into a big high chord,
-  about 1.3 seconds), different again from the other two tiers;
+- its own, biggest fanfare, about 4 dB louder than the other jackpots and
+  twice as long (~2 seconds): a chord hit, three fast rising chord hits
+  (ta-ta-TA) and a big high chord ringing out, in both Short and Soft jingle;
 - it outranks everything for the hotkey, super jackpots included;
 - `★★★ MEGA` in cyan in the live feed.
 

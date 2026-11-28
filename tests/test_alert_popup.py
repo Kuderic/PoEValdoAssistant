@@ -237,6 +237,45 @@ def test_the_close_key_minimizes_it_again_at_full_size(make_ov):
     assert popped(ov) and ov.win.raised == 2
 
 
+def test_after_closing_with_the_key_the_next_popup_still_opens_full(make_ov, monkeypatch):
+    """The real window manager: a size set while minimized lands only when
+    the window comes back, and until then Tk still reports the old size. The
+    close key restores the full size while minimized, so the next pop-up
+    must not take the cropped height it still sees for the full one - or
+    the teleport would 'open' the window to just its alert card again."""
+    ov = make_ov()
+    win, record = ov.win, ov._root.geometry
+    win.shown, win.pending = FULL, None
+
+    def geometry(spec=None):
+        if spec is None:
+            return f"{win.shown[0]}x{win.shown[1]}+40+40"
+        record(spec)
+        size = tuple(int(n) for n in spec.split("+")[0].split("x"))
+        if win.state == "iconic":
+            win.pending = size
+        else:
+            win.shown = size
+
+    def raised(hwnd):
+        win.raised += 1
+        if win.state == "iconic" and win.pending:
+            win.shown, win.pending = win.pending, None
+        win.state = "normal"
+        return True
+
+    monkeypatch.setattr(ov._root, "geometry", geometry)
+    monkeypatch.setattr(overlay_mod, "raise_without_focus", raised)
+    for lid in ("L1", "L2", "L3"):
+        arrive(ov, lid)
+        assert popped(ov) and win.shown[1] < FULL[1]  # cropped to the card
+        drain(ov, PopupKeyPressed())  # closed: minimized, full size pending
+        assert win.pending == FULL
+    arrive(ov, "L4")
+    drain(ov, HotkeyPressed())
+    assert win.shown == FULL  # the teleport shows the whole window, mods and all
+
+
 def test_the_close_key_does_nothing_without_a_popup(make_ov):
     ov = make_ov()
     ov.win.state = "normal"

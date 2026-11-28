@@ -95,17 +95,28 @@ FANFARE_NOTES: dict[str, tuple[tuple[float, float, float, float], ...]] = {
         (2093, 0.20, 0.90, 0.75),
         (2637, 0.20, 0.95, 0.45),
     ),
-    # the top tier: a faster three-octave run into a bigger, higher chord
+    # the top tier, built to be unmissable: louder (SHORT_LEVELS) and
+    # longer (~2s), a chord hit from the first ms, three rising hits
+    # (overlapping, so never a gap like a repeated beep; the last a step
+    # higher) and a big high chord over a low root ringing out
     "mega": (
-        (523, 0.00, 0.30, 1.0),
-        (659, 0.04, 0.30, 0.6),
-        (784, 0.08, 0.30, 0.6),
-        (1047, 0.12, 0.35, 0.65),
-        (1319, 0.16, 0.40, 0.65),
-        (1568, 0.20, 0.45, 0.65),
-        (2093, 0.26, 1.00, 0.75),
-        (2637, 0.26, 1.00, 0.5),
-        (3136, 0.26, 1.00, 0.4),
+        (523, 0.00, 0.80, 1.0),
+        (659, 0.00, 0.80, 0.75),
+        (784, 0.00, 0.80, 0.7),
+        (1047, 0.14, 0.70, 0.85),
+        (1319, 0.14, 0.70, 0.6),
+        (1568, 0.14, 0.70, 0.55),
+        (1047, 0.28, 0.70, 0.85),
+        (1319, 0.28, 0.70, 0.6),
+        (1568, 0.28, 0.70, 0.55),
+        (1175, 0.42, 0.55, 0.9),
+        (1480, 0.42, 0.55, 0.65),
+        (1760, 0.42, 0.55, 0.6),
+        (523, 0.58, 1.40, 0.45),
+        (1568, 0.58, 1.40, 0.6),
+        (2093, 0.58, 1.40, 0.75),
+        (2637, 0.58, 1.40, 0.5),
+        (3136, 0.58, 1.40, 0.35),
     ),
 }
 FANFARE_ATTACK_S = 0.004
@@ -132,14 +143,22 @@ CHIME_FANFARE_NOTES: dict[str, tuple[tuple[float, float, float, float], ...]] = 
     ),
     "mega": (
         (523, 0.00, 0.60, 1.0),
-        (659, 0.05, 0.60, 0.7),
-        (784, 0.10, 0.65, 0.7),
-        (1047, 0.15, 0.70, 0.75),
-        (1319, 0.20, 0.75, 0.75),
-        (1568, 0.25, 0.80, 0.75),
-        (2093, 0.30, 0.95, 0.85),
-        (2637, 0.30, 0.95, 0.55),
-        (3136, 0.30, 0.95, 0.4),
+        (659, 0.00, 0.60, 0.85),
+        (784, 0.00, 0.60, 0.8),
+        (1047, 0.20, 0.60, 0.9),
+        (1319, 0.20, 0.60, 0.65),
+        (1568, 0.20, 0.60, 0.6),
+        (1047, 0.38, 0.60, 0.9),
+        (1319, 0.38, 0.60, 0.65),
+        (1568, 0.38, 0.60, 0.6),
+        (1175, 0.56, 0.62, 0.95),
+        (1480, 0.56, 0.62, 0.7),
+        (1760, 0.56, 0.62, 0.65),
+        (523, 0.74, 1.30, 0.45),
+        (1568, 0.74, 1.30, 0.6),
+        (2093, 0.74, 1.30, 0.72),
+        (2637, 0.74, 1.30, 0.5),
+        (3136, 0.74, 1.30, 0.35),
     ),
 }
 # alerts.sound_style: what an empty sound setting plays
@@ -154,7 +173,9 @@ SYNTH_PEAK = 0.95  # never louder than this, of full scale
 # since a 0.1s sound reads quieter than a long one at the same level. So the
 # volume setting means what it meant before; normalising to full scale
 # instead made them ~18dB louder.
-SHORT_LEVELS = {"valdo": 0.06, "generic": 0.06, "jackpot": 0.13, "super": 0.13, "mega": 0.13}
+# The super mega fanfare is ~4dB over the other jackpots: it is the rare one
+# that must not be missed.
+SHORT_LEVELS = {"valdo": 0.06, "generic": 0.06, "jackpot": 0.13, "super": 0.13, "mega": 0.21}
 LEVEL_WINDOW_S = 0.1
 # bump when synth_wav itself changes, so cached files are rebuilt
 SYNTH_VERSION = 3

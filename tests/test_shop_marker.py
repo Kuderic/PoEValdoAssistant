@@ -631,9 +631,19 @@ def test_two_boxes_label_the_apps_listings_like_the_game(overlay):
     # the card holds the traveled listing: box 1, a normal alert's green
     assert ov._stash_where.cget("text").startswith("Box 1")
     assert ov._stash_where.cget("fg") == MARK
-    rows = {ov._feed_rows[i].cget("text").split()[-1] for i in range(2)}
-    assert rows == {"1", "2"}
-    assert all("▣ box" in ov._feed_rows[i].cget("text") for i in range(2))
+    # history rows: a "BOX n" badge in the box's colour over the AGE column,
+    # mid row - never after the reward name, where the window edge cut it off
+    badges = {ov._feed_badges[i].cget("text"): ov._feed_badges[i] for i in range(2)}
+    assert set(badges) == {"BOX 1", "BOX 2"}
+    assert badges["BOX 2"].cget("bg") == overlay_mod.JACKPOT_TIER.accent
+    mono = ov._font("mono", 9)
+    age_col = 6 + mono.measure(" " * overlay_mod.FEED_AGE_COL)
+    reward_col = 6 + mono.measure(" " * (overlay_mod.FEED_AGE_COL + 10))
+    for badge in badges.values():
+        x = int(badge.place_info()["x"])
+        assert x == age_col and x + badge.winfo_reqwidth() < reward_col
+    assert all("box" not in ov._feed_rows[i].cget("text").lower() for i in range(2))
+    assert all("ago" not in ov._feed_rows[i].cget("text") for i in range(2))
     # the runner band for L2 (a jackpot) carries a number badge in the
     # jackpot colour its box has in game
     badges = [
@@ -652,7 +662,7 @@ def test_the_labels_go_when_the_marker_does(overlay):
     ov._drain_once()
     assert ov._shop_boxes == {}
     assert not ov._stash_where.cget("text").startswith("Box")
-    assert "▣ box" not in ov._feed_rows[0].cget("text")
+    assert not any(b.winfo_manager() for b in ov._feed_badges)
 
 
 def test_a_single_box_gets_no_label(overlay):
@@ -664,26 +674,23 @@ def test_a_single_box_gets_no_label(overlay):
     assert ov._shop_boxes == {}
 
 
-# ----------------------------------------------------- the tag above each box
+# ------------------------------------------------------ the card by each box
 
 
-def test_the_tag_reads_price_ev_and_difficulty():
-    from sniper.overlay import _shop_tag
+def test_the_card_names_the_tier_reward_price_ev_score_and_difficulty():
+    from sniper.overlay import _shop_spot
 
-    v = alert()
-    assert _shop_tag(v) == "80d · +80d EV · diff 55"
-    assert _shop_tag(replace(v, amount=300, currency="chaos", net_div=None, difficulty=144)) == (
-        "300 chaos · ?d EV · diff 144"
-    )
-    assert _shop_tag(replace(v, generic=True)) == "80d"
-
-
-def test_the_traveled_spot_carries_its_tag(overlay):
-    ov, bus = overlay
-    bus.put(traveled())
-    bus.put(ClickOutcome("L1", True, ""))
-    ov._drain_once()
-    assert ov._shop_window.shown[-1][2][0].tag == "80d · +80d EV · diff 55"
+    jackpot = _shop_spot(replace(alert(), jackpot=True))
+    assert (jackpot.title, jackpot.caption, jackpot.price) == ("★ JACKPOT", "Nimis", "80d")
+    assert jackpot.stats == "EV +80d  ·  Score +145  ·  Diff 55"
+    super_ = _shop_spot(replace(alert(), jackpot=True, super_jackpot=True))
+    assert super_.title == "★★ SUPER JACKPOT"
+    mega = _shop_spot(replace(alert(), jackpot=True, super_jackpot=True, mega_jackpot=True))
+    assert mega.title == "★★★ SUPER MEGA JACKPOT"
+    normal = _shop_spot(replace(alert(), amount=300, currency="chaos", net_div=None))
+    assert (normal.title, normal.price) == ("", "300 chaos")
+    assert normal.stats == "EV ?d  ·  Score ?  ·  Diff 55"
+    assert _shop_spot(replace(alert(), generic=True)).stats == ""  # none apply
 
 
 @pytest.fixture
@@ -714,55 +721,95 @@ def drawn(monkeypatch):
     root.destroy()
 
 
-def test_each_box_has_its_label_right_on_top_of_it_in_its_colour(drawn):
-    from sniper.shopoverlay import MARK
-
-    spots = (
-        ShopSpot("A", "7", 8, 9, "Nimis", "80d · +42d EV · diff 144"),
-        ShopSpot("B", "8", 0, 0, "Mageblood", "60d · +20d EV · diff 90", "#ff3df5"),
+def card_spot(lid, x, y, title="", colour=""):
+    return ShopSpot(
+        lid, "Tab name", x, y, "Nimis", "80d", "EV +28d  ·  Score +52  ·  Diff 55", title, colour
     )
+
+
+def cards(c, n_boxes):
+    return {n: c.bbox(f"card{n}") for n in range(1, n_boxes + 1)}
+
+
+def box_rects(spots):
+    return [
+        tuple(v * RECT.w / RECT.pw for v in cell_box(DEFAULT_GRID, RECT.pw, RECT.ph, s.x, s.y))
+        for s in spots
+    ]
+
+
+def overlap(a, b):
+    return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+
+
+def test_a_card_reads_tier_then_reward_and_price_then_the_numbers(drawn):
+    spots = (card_spot("A", 8, 9, "★★ SUPER JACKPOT", "#ffc233"), card_spot("B", 2, 2))
     drawn.show(RECT, DEFAULT_GRID, spots)
     c = drawn._canvas
-    texts = [c.itemcget(i, "text") for i in c.find_all() if c.type(i) == "text"]
-    # the number badges, then one label per box - no separate list elsewhere
-    assert sorted(texts) == sorted(
-        [
-            "1",
-            "2",
-            '1  ★ Nimis · tab "7"\n80d · +42d EV · diff 144',
-            '2  Mageblood · tab "8"\n60d · +20d EV · diff 90',
-        ]
-    )
-    for spot, colour in zip(spots, (MARK, "#ff3df5"), strict=True):
-        (tid,) = [
-            i for i in c.find_all() if c.type(i) == "text" and spot.tag in c.itemcget(i, "text")
-        ]
-        assert c.itemcget(tid, "fill") == colour
-        x0, y0, x1, y1 = (
-            v * RECT.w / RECT.pw for v in cell_box(DEFAULT_GRID, RECT.pw, RECT.ph, spot.x, spot.y)
-        )
-        tx0, ty0, tx1, ty1 = c.bbox(tid)
-        assert ty1 <= y0  # above the box
-        assert y0 - ty1 < 8  # touching it
-        assert tx0 >= 0 and tx1 <= RECT.w  # on screen
-        assert tx0 < (x0 + x1) / 2 < tx1  # centred over it
+    texts = {c.itemcget(i, "text") for i in c.find_withtag("card1") if c.type(i) == "text"}
+    assert texts == {"1  ★★ SUPER JACKPOT", "Nimis   80d", "EV +28d  ·  Score +52  ·  Diff 55"}
+    texts = {c.itemcget(i, "text") for i in c.find_withtag("card2") if c.type(i) == "text"}
+    assert texts == {"2", "Nimis   80d", "EV +28d  ·  Score +52  ·  Diff 55"}
+    every = " ".join(c.itemcget(i, "text") for i in c.find_all() if c.type(i) == "text")
+    assert "Tab name" not in every  # the tab is not worth the room
 
 
-def test_a_single_box_is_labelled_without_a_number(drawn):
-    drawn.show(RECT, DEFAULT_GRID, (ShopSpot("A", "", 8, 9, "Nimis", "80d · +42d EV · diff 1"),))
+def test_a_single_normal_box_has_no_header(drawn):
+    drawn.show(RECT, DEFAULT_GRID, (card_spot("A", 8, 9),))
     c = drawn._canvas
     texts = [c.itemcget(i, "text") for i in c.find_all() if c.type(i) == "text"]
-    assert texts == ["Nimis\n80d · +42d EV · diff 1"]
+    assert texts == ["Nimis   80d", "EV +28d  ·  Score +52  ·  Diff 55"]
 
 
-def test_a_tag_at_the_window_edge_is_pulled_back_on_screen(drawn):
-    spots = (ShopSpot("A", "7", 0, 0, "", "1234 chaos · +1234d EV · diff 999"),)
+@pytest.mark.parametrize(
+    "cells",
+    [
+        [(5, 6), (6, 6)],  # side by side: the reported overlap
+        [(5, 6), (5, 7)],  # one above the other
+        [(4, 4), (5, 4), (4, 5), (5, 5), (6, 4)],  # a crowded cluster
+        [(3, 0), (4, 0), (5, 0), (6, 0)],  # a row along the top
+        [(0, 5), (0, 6), (11, 5), (11, 6)],  # both edges of the grid
+    ],
+)
+def test_cards_never_overlap_each_other_or_any_marked_box(drawn, cells):
+    spots = tuple(card_spot(str(i), x, y) for i, (x, y) in enumerate(cells))
+    drawn.show(RECT, DEFAULT_GRID, spots)
+    rects = cards(drawn._canvas, len(spots))
+    for n, r in rects.items():
+        assert r[0] >= 0 and r[1] >= 0 and r[2] <= RECT.w and r[3] <= RECT.h
+        for m, q in rects.items():
+            assert m == n or not overlap(r, q), (n, m)
+        for box in box_rects(spots):
+            assert not overlap(r, box), n
+
+
+def test_a_card_by_its_box_points_at_it_and_a_card_moved_away_is_joined_by_a_line():
+    from sniper.shopoverlay import place_cards
+
+    grid = (400, 300, 1300, 1200)
+    left = (500, 500, 575, 575)
+    right = (575, 500, 650, 575)
+    placed = place_cards([left, right], [(240, 70), (240, 70)], (2560, 1440), 10, grid)
+    assert [join for _x, _y, join in placed] == ["pointer", "pointer"]
+    (_lx, ly, _), (_rx, ry, _) = placed
+    assert ly + 70 <= left[1] and ry >= right[3]  # one above, the other below
+    # boxes packed all around: no room beside any, so the margin
+    ring = [
+        (500 + 75 * i, 500 + 75 * j, 575 + 75 * i, 575 + 75 * j) for i in range(4) for j in range(4)
+    ]
+    placed = place_cards(ring, [(240, 70)] * len(ring), (2560, 1440), 10, grid)
+    assert "line" in {join for *_xy, join in placed}
+    for x, _y, join in placed:
+        if join == "line":
+            assert x + 240 <= grid[0] or x >= grid[2]  # beside the grid, not on it
+
+
+def test_a_card_stays_inside_a_small_window(drawn):
     narrow = GameRect(x=0, y=0, w=400, h=1152, pw=500, ph=1440)
-    drawn.show(narrow, DEFAULT_GRID, spots)
-    c = drawn._canvas
-    (tid,) = [i for i in c.find_all() if c.type(i) == "text" and "chaos" in c.itemcget(i, "text")]
-    tx0, _, tx1, _ = c.bbox(tid)
-    assert tx0 >= 0 and tx1 <= narrow.w
+    drawn.show(narrow, DEFAULT_GRID, (card_spot("A", 0, 0, "★ JACKPOT", "#ff3df5"),))
+    x0, y0, x1, y1 = drawn._canvas.bbox("card1")
+    # (Tk's bbox counts half the 2px outline and pads a pixel)
+    assert x0 >= -2 and y0 >= -2 and x1 <= narrow.w + 2
 
 
 # ------------------------------------- a sold listing must not leave a marker
