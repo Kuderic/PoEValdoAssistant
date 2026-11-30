@@ -37,6 +37,7 @@ RARES = "Rare Monsters each have 2 additional Modifiers"
 RARES_ONE = "Rare Monsters each have 1 additional Modifier"
 LEGION = "Area contains an additional Legion Encounter"
 MELEE = "Monsters can only be Damaged while within 2 metres of a Player"
+NO_TRAVEL = "Players' Travel Skills are Disabled"
 
 
 def shipped() -> ModScoring:
@@ -57,7 +58,6 @@ def risk(label, *patterns, chance, regex=False) -> ModRisk:
         ([ULTIMATUM, NO_DMG], "Ultimatum + less damage/delirium", 0.25),
         ([BREACH, NO_DMG], "Breach + less damage/delirium", 1.0),
         ([BREACH, DELIRIOUS], "Breach + less damage/delirium", 1.0),
-        ([BISMUTH], "Bismuth", 0.30),
         ([ULTIMATUM], "Ultimatum", 0.10),  # even a clean one can brick
         ([ULTIMATUM, FATAL], "Ultimatum + fatal timer", 0.80),
         ([BLIGHT, RARES], "Blight + rares extra modifiers", 0.50),
@@ -67,7 +67,10 @@ def risk(label, *patterns, chance, regex=False) -> ModRisk:
         ([LEGION], "Legion", 0.10),
         ([BREACH], "Breach", 0.10),
         ([LEGION, MELEE], "Legion + melee-range only", 0.25),
-        (["Only opens 1 Portal to Area"], "1 portal", 0.15),
+        ([LEGION, NO_TRAVEL], "Legion + no travel skills", 0.25),
+        ([BLIGHT, NO_TRAVEL], "Blight + no travel skills", 0.25),
+        (["Only opens 1 Portal to Area"], "1 portal", 0.05),  # a disconnect
+        (["Only opens 1 Portal to Area", "Area contains The Feared"], "1 portal + Feared", 0.15),
     ],
 )
 def test_shipped_risks_fire_on_real_mod_text(mods, label, chance):
@@ -83,10 +86,17 @@ def test_shipped_risks_fire_on_real_mod_text(mods, label, chance):
         [NO_DMG, DELIRIOUS],  # the penalties alone are difficulty, not failure
         [FATAL],  # the timer alone is difficulty, not failure
         [RARES],  # tougher rares alone are difficulty, not failure
+        [BISMUTH],  # bugged out and failed maps until GGG fixed it
     ],
 )
 def test_shipped_risks_stay_quiet_otherwise(mods):
     assert shipped().evaluate(mods).risks == ()
+
+
+def test_bismuth_is_an_ordinary_mod_now():
+    """No fail chance, no warning chip, no score effect."""
+    result = shipped().evaluate([BISMUTH])
+    assert (result.risks, result.warnings, result.matched) == ((), (), ())
 
 
 @pytest.mark.parametrize(
@@ -96,6 +106,8 @@ def test_shipped_risks_stay_quiet_otherwise(mods):
         ([BREACH, NO_DMG], "Breach + less damage/delirium", 1.0),
         ([BREACH, DELIRIOUS], "Breach + less damage/delirium", 1.0),
         ([LEGION, MELEE], "Legion + melee-range only", 0.25),
+        ([LEGION, NO_TRAVEL], "Legion + no travel skills", 0.25),
+        ([BLIGHT, NO_TRAVEL], "Blight + no travel skills", 0.25),
     ],
 )
 def test_the_10_percent_floor_steps_aside_for_a_bigger_risk(mods, label, chance):

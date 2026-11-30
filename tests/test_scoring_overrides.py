@@ -102,7 +102,10 @@ def test_a_retired_default_saved_by_the_panel_gives_way_to_the_new_one(tmp_path)
     )
     assert multipliers["Increasingly lethal"] == 2.3
     assert (chances["Breach"], chances["Blight"], chances["Legion"]) == (0.10, 0.10, 0.10)
-    assert chances["1 portal"] == 0.15
+    assert chances["1 portal"] == 0.05
+    # 15% was its default until the Feared case split off: also not a choice
+    _m, chances = saved_and_loaded(tmp_path, {"risks": {"1 portal": 0.15}})
+    assert chances["1 portal"] == 0.05
 
 
 def test_a_value_the_user_chose_still_wins(tmp_path):

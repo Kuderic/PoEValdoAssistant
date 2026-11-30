@@ -46,7 +46,7 @@ RETIRED_FAIL_CHANCES = {  # changed in 1.3.13
     "Breach": (0.05,),
     "Blight": (0.05,),
     "Legion": (0.05,),
-    "1 portal": (0.03,),
+    "1 portal": (0.03, 0.15),  # 5% since 1.3.19 (15% is now "1 portal + Feared")
 }
 
 
@@ -398,7 +398,7 @@ class ModRisk:
     what you paid for it. Unlike a difficulty multiplier this is not about
     effort: it turns net into an expected value,
         net = (1 - fail_chance) x market price - asking price - running cost
-    e.g. Bismuth bugging out, or Protect the Altar under less damage.
+    e.g. Protect the Altar under less damage.
     Several risks on one map combine as independent chances."""
 
     label: str

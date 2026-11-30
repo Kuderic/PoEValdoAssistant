@@ -94,12 +94,17 @@ note saying what actually goes wrong:
 | No damage + fatal timer | 10 | Impossible unless DPS-check build |
 | Delirium + fatal timer | 10 | Impossible unless DPS-check build |
 | Blight + melee-range only | 2 | Bricks the CC tower strategy |
+| Blight + no travel skills | 2 | Walking between the lanes, monsters leak through |
+| Melee-range only + no travel skills | 1.5 | Every monster must be walked up to before it can be hit |
 | The Feared + void | 2 | Desolation can always kill the player no matter how tanky they are |
 | Increasingly lethal + void | 2 | Damage keeps ramping where dying deletes the character |
 | Instability + void | 2 | Unstable players detonate where dying deletes the character |
 | Legion + melee-range only | 2 | Makes the Legion much harder to complete in the time limit |
+| Legion + no travel skills | 2 | Makes the Legion much harder to complete in the time limit |
 | Legion + less damage | 2 | Makes the Legion much harder to complete in the time limit |
 | 10% less damage + delirium | 2 | Takes too long to clear unless dps build |
+| Delirium + Union of Souls | 2 | Packs take too long to clear unless dps build |
+| 10% less damage + Union of Souls | 2 | Packs take too long to clear unless dps build |
 | Sirus storms + no travel skills | 1.5 | Slowed with no travel skills, so the storms are hard to escape |
 | Ultimatum + no block | 4 | Ultimatum waves hit hard when you cannot block |
 
@@ -127,23 +132,26 @@ EV  =  (1 − fail chance) × market price  −  asking price  −  running cost
 | Breach + less damage or delirium | 100% (replaces the 10%) | Breaches can't be stabilised: unclearable |
 | Blight | 10% | Monsters can leak through the towers |
 | Blight + rares with extra modifiers | 50% (replaces the 10%) | Buffed rares leak through the towers |
+| Blight + no travel skills | 25% (replaces the 10%) | Walking between the lanes, monsters leak through |
 | Legion | 10% | The Legion encounter can fail |
 | Legion + melee-range only | 25% (replaces the 10%) | Packs fought point-blank often outlast the encounter |
+| Legion + no travel skills | 25% (replaces the 10%) | Walking between the packs, the encounter often times out |
 | Ruinous Ghosts | 10% | Reaching seven Ruin loses the reward |
-| Bismuth | 30% | Bismuth maps bug out and fail |
-| 1 portal | 15% | One death ends the map |
+| 1 portal | 5% | A disconnect ends the map |
+| 1 portal + The Feared | 15% (replaces the 5%) | A death or disconnect at The Feared ends the map |
 
 Every league mechanic (Blight, Legion, Breach, Ultimatum) carries at least a
 10% chance of failing, however easy the rest of the map is.
 
-A 200d reward listed at 100d with Bismuth on it has an EV of 0.7 × 200 − 100 =
-**+40d**, not +100d. Several risks on one map combine as independent chances
-(25% and 30% together is 47.5%, not 55%). A 100% risk can never come out
+A 200d reward listed at 100d with Ultimatum and less damage on it has an EV of
+0.75 × 200 − 100 = **+50d**, not +100d. Several risks on one map combine as
+independent chances (25% and 10% together is 32.5%, not 35%). A 100% risk can never come out
 positive, so an unclearable Breach never alerts at any price.
 
 Because score, the alert cutoff, jackpots and the hotkey's ranking are all
-built on EV, they all account for the risk. On the overlay each risk gets an
-amber row with its chance, and a line says what it cost (*"EV counts a 48%
+built on EV, they all account for the risk. On the overlay the EV's own
+caption says so (**EV · 48% FAIL**, amber), each risk gets an amber row with
+its chance, and a line says what it cost (*"EV counts a 48%
 chance of failing (−95d of the reward's value)"*). Feed and runner-up rows carry a `⚠30%` marker.
 
 **Adjust the chances in the ⚙ panel** under *Map scoring → Failure risks* (in percent,

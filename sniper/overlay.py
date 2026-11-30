@@ -190,9 +190,9 @@ HELP = {
     "net": (
         "EV (expected value)",
         "Divine you expect to keep after buying: what the reward sells for, minus the "
-        "asking price, minus the flat running cost per map. With a failure risk only "
-        "the share of maps that succeed counts, so it is an average over many buys, "
-        "not a guaranteed profit.",
+        "asking price, minus the flat running cost per map. With a failure risk "
+        "(the % FAIL beside EV) only the share of maps that succeed counts, so it "
+        "is an average over many buys, not a guaranteed profit.",
     ),
     "yield": (
         "Score",
@@ -457,6 +457,17 @@ def _price_status(entry, state: str | None, age_s: float | None, refresh_s: floa
     return (price, note, level)
 
 
+def _ev_caption(fail_chance: float) -> dict:
+    """The EV cell's caption: 'EV', or 'EV · 15% FAIL' in the risk colour
+    when the EV already counts a chance of the map failing."""
+    if fail_chance <= 0:
+        return {"text": "EV", "fg": DIM}
+    return {
+        "text": f"EV · {fail_chance:.0%} FAIL",
+        "fg": BAD if fail_chance >= 1.0 else RISK_FG,
+    }
+
+
 def _net_breakdown(view, running_cost: float) -> str:
     """NET worked through for this listing, e.g. '160 worth − 52 price − 1
     running = +107d'. Empty when it cannot be shown exactly: another currency
@@ -657,6 +668,9 @@ MIN_SIZE = (470, 380)
 POPUP_GAP = 8
 # while the pop-up shows, how often to check whether it was minimized
 POPUP_WATCH_MS = 100
+# a window resize is logged once it has been still this long (see
+# _window_configured): a drag fires a <Configure> per pixel
+SIZE_LOG_SETTLE_MS = 700
 # plain words for the userscript's click_result reasons
 FAIL_TEXT = {
     "row_gone": "listing is gone from the trade page",
@@ -970,6 +984,11 @@ class Overlay:
         # a click into the pop-up opens the whole window. (Being minimized
         # is watched by polling, not <Unmap>: see minimize_without_focus.)
         root.bind("<FocusIn>", self._popup_focused, add="+")
+        # every settled change of the window's size is logged, so a window
+        # that "keeps shrinking" can be traced to what shrank it
+        self._size_logged: tuple[int, int] | None = None
+        self._size_log_id: str | None = None
+        root.bind("<Configure>", self._window_configured, add="+")
         # bind_all so the zoom keys work from the settings panel too
         root.bind_all("<Control-plus>", lambda e: self._zoom(+1))
         root.bind_all("<Control-equal>", lambda e: self._zoom(+1))
@@ -1439,7 +1458,7 @@ class Overlay:
         # chip: the note ("Impossible unless DPS-check build") is the part
         # worth reading, and it does not fit in a chip.
         self._pairings = tk.Frame(card, bg=SURFACE)
-        # Failure risks (Bismuth, Protect the Altar under less damage...):
+        # Failure risks (Ruinous Ghosts, Protect the Altar under less damage...):
         # one amber row each plus a line saying what they cost. Net is
         # already an expected value; these rows say why it is lower.
         self._risks = tk.Frame(card, bg=SURFACE)
@@ -2252,6 +2271,9 @@ class Overlay:
             return
         for key, caption in STAT_COLUMNS[1:]:
             self._stat_caps[key].config(text=caption)
+        # the fail chance sits right on the EV it is already priced into, so
+        # a lower-than-expected EV explains itself (hover: the arithmetic)
+        self._stat_caps["profit"].config(**_ev_caption(top.fail_chance))
         jp = _tier(top)
         self._paint_cell(
             TINTED_STAT,
@@ -2491,6 +2513,43 @@ class Overlay:
             self._size_while_minimized = None
         m = re.match(r"(\d+)x(\d+)", self._root.geometry())
         return (int(m[1]), int(m[2])) if m else (515, 800)
+
+    def _window_configured(self, e) -> None:
+        """<Configure> on the window itself (children's are skipped): log
+        the size once it has settled - a drag fires dozens of these."""
+        if e.widget is not self._root:
+            return
+        # back on screen: Tk reports the real size again, and from here the
+        # user may resize it, so a size remembered from while it was
+        # minimized must go now - kept, the next pop-up would "restore" the
+        # window to that old size, undoing a drag taller (see _normal_size)
+        if self._size_while_minimized is not None:
+            try:
+                if self._root.state() == "normal":
+                    self._size_while_minimized = None
+            except tk.TclError:
+                pass
+        if self._size_log_id is not None:
+            self._root.after_cancel(self._size_log_id)
+        self._size_log_id = self._root.after(SIZE_LOG_SETTLE_MS, self._log_window_size)
+
+    def _log_window_size(self) -> None:
+        self._size_log_id = None
+        try:
+            state = self._root.state()
+            size = (self._root.winfo_width(), self._root.winfo_height())
+        except tk.TclError:
+            return
+        if state != "normal" or size == self._size_logged:
+            return
+        self._size_logged = size
+        event(
+            "window_size",
+            width=size[0],
+            height=size[1],
+            popup=self._popup_full is not None,
+            full=list(self._popup_full) if self._popup_full else None,
+        )
 
     def _popup_height(self) -> int:
         """Window height that shows everything down to the alert card's

@@ -416,7 +416,7 @@ fallback for it in `currency_rates`); without one it is `no_rate`.
 
 `mod_risks` (`config.ModRisk`, matched like a pairing but one pattern is
 allowed) model mods that can make the map FAIL rather than be harder:
-Bismuth bugging out, Protect the Altar under less damage/delirium, an
+Protect the Altar under less damage/delirium, an
 unclearable Breach. Blight, Legion and Breach also carry a 5% floor
 (Ultimatum's plain entry is 10%), each stepping aside via `unless` for its
 mechanic's bigger risk so the floor never stacks on it. A failed map pays nothing and the asking price is spent,
@@ -450,7 +450,7 @@ for regex, `match_all` for combos where every pattern must hit):
 
 - Each rule can set `min_base` (raises the base score floor), `multiplier`
   (scales the final score), and/or `warning: red|yellow` (colored ‼ chip on
-  the overlay: VOID red; BISMUTH and BLIGHT yellow).
+  the overlay: VOID red; BLIGHT yellow).
 - `score = max(base_default, min_bases of matched rules) x product of
   matched multipliers`. base_default is 25 (a clean Valdo map is assumed
   meaningfully hard); min-bases take the max, not the sum.
@@ -476,7 +476,8 @@ for regex, `match_all` for combos where every pattern must hit):
 - Baseline rule values (config.yaml): Feared 100 / Twisted 50 / Einhar 80 /
   invitation bosses 60 / porcupines 20 (inert while base_default is 25);
   multipliers: ghosts 3-4 x2.2, void x2 (+warning), fatal x2, delirium
-  x1.8, increasingly lethal x2.3, reflect x1.1; bismuth warning-only.
+  x1.8, increasingly lethal x2.3, reflect x1.1. (Bismuth's warning and 30%
+  fail risk were removed once GGG fixed it bugging out maps.)
 - A changed default must reach users who saved the panel (it saves every
   value, so the old default sits in scoring_overrides.yaml): add the old
   value to `RETIRED_MULTIPLIERS` / `RETIRED_FAIL_CHANCES` in config.py. A

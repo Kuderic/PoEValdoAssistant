@@ -103,7 +103,7 @@ class _CompiledPairing:
 
 class _CompiledRisk(_CompiledPairing):
     """Same all-patterns-must-hit matching as a pairing (one pattern is
-    fine for a single-mod risk like Bismuth)."""
+    fine for a single-mod risk like Ruinous Ghosts)."""
 
     def __init__(self, risk):
         self.risk = risk
@@ -151,7 +151,7 @@ class ModScoring:
     @staticmethod
     def _rule_level(rule) -> str:
         """Severity tier for UI coloring: warning rules always carry their
-        warning color (BISMUTH/ULTIMATUM/BLIGHT/... must stand out wherever
+        warning color (ULTIMATUM/BLIGHT/... must stand out wherever
         mods render, not just on the chip); otherwise ×1 mods stay uncolored,
         ×(1, 1.4] yellow, above ×1.4 red; base-difficulty mods yellow, or
         red at or above RED_MIN_BASE."""

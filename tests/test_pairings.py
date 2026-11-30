@@ -16,6 +16,7 @@ FATAL = "Area becomes fatal after some time"
 NO_DMG = "Players deal 10% less Damage per Equipped Item"
 MINION_DMG = "Players' Minions deal 10% less Damage per Item Equipped by their Master"
 DELIRIOUS = "Players in Area are 100% Delirious"
+UNION = "All Magic and Normal Monsters in Area are in a Union of Souls"
 
 PAIRING = ModPairing(
     label="No damage + fatal timer",
@@ -128,12 +129,30 @@ def _shipped():
             "Legion + melee-range only",
         ),
         (
+            ["Area contains an additional Legion Encounter", "Players' Travel Skills are Disabled"],
+            "Legion + no travel skills",
+        ),
+        (
+            ["Area contains a Blight Encounter", "Players' Travel Skills are Disabled"],
+            "Blight + no travel skills",
+        ),
+        (
+            [
+                "Monsters can only be Damaged while within 2 metres of a Player",
+                "Players' Travel Skills are Disabled",
+            ],
+            "Melee-range only + no travel skills",
+        ),
+        (
             ["Area contains Sirus' Deatomisation Storms", "Players' Travel Skills are Disabled"],
             "Sirus storms + no travel skills",
         ),
         (["Area contains an Ultimatum Encounter", "Players cannot Block"], "Ultimatum + no block"),
         (["Area contains an additional Legion Encounter", NO_DMG], "Legion + less damage"),
         (["Area contains an additional Legion Encounter", MINION_DMG], "Legion + less damage"),
+        ([DELIRIOUS, UNION], "Delirium + Union of Souls"),
+        ([NO_DMG, MINION_DMG, UNION], "10% less damage + Union of Souls"),
+        ([MINION_DMG, UNION], "10% less damage + Union of Souls"),
         (
             [
                 "Players gain Instability on Kill\nUnstable Players eventually detonate",
@@ -232,6 +251,11 @@ def test_the_pairing_does_not_merge_the_two_mod_lines():
         (["Area becomes increasingly lethal"], "Increasingly lethal + void", 2.0),
         (["Players who Die in area are sent to the Void"], "Increasingly lethal + void", 2.0),
         (["Area contains an additional Legion Encounter"], "Legion + melee-range only", 2.0),
+        (["Area contains an additional Legion Encounter"], "Legion + no travel skills", 2.0),
+        (["Players' Travel Skills are Disabled"], "Legion + no travel skills", 2.0),
+        (["Area contains a Blight Encounter"], "Blight + no travel skills", 2.0),
+        (["Players' Travel Skills are Disabled"], "Blight + no travel skills", 2.0),
+        (["Players' Travel Skills are Disabled"], "Melee-range only + no travel skills", 1.5),
         (["Area contains Sirus' Deatomisation Storms"], "Sirus storms + no travel skills", 1.5),
         (["Area contains an Ultimatum Encounter"], "Ultimatum + no block", 4.0),
         (["Players cannot Block"], "Ultimatum + no block", 4.0),
@@ -242,6 +266,10 @@ def test_the_pairing_does_not_merge_the_two_mod_lines():
         ),
         (["Area contains an additional Legion Encounter"], "Legion + less damage", 2.0),
         ([NO_DMG, MINION_DMG], "Legion + less damage", 2.0),
+        ([UNION], "Delirium + Union of Souls", 2.0),
+        ([DELIRIOUS], "Delirium + Union of Souls", 2.0),
+        ([UNION], "10% less damage + Union of Souls", 2.0),
+        ([NO_DMG, MINION_DMG], "10% less damage + Union of Souls", 2.0),
         (["Players gain Instability on Kill"], "Instability + void", 2.0),
         (["Players who Die in area are sent to the Void"], "Instability + void", 2.0),
     ],

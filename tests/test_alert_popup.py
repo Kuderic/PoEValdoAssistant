@@ -237,15 +237,16 @@ def test_the_close_key_minimizes_it_again_at_full_size(make_ov):
     assert popped(ov) and ov.win.raised == 2
 
 
-def test_after_closing_with_the_key_the_next_popup_still_opens_full(make_ov, monkeypatch):
-    """The real window manager: a size set while minimized lands only when
-    the window comes back, and until then Tk still reports the old size. The
-    close key restores the full size while minimized, so the next pop-up
-    must not take the cropped height it still sees for the full one - or
-    the teleport would 'open' the window to just its alert card again."""
-    ov = make_ov()
+def real_window_manager(ov, monkeypatch):
+    """Stand-ins that behave like Windows + Tk (checked against a real
+    window): a size set while minimized lands only when the window comes
+    back, and until then Tk still reports the old size. Coming back fires
+    <Configure>, as the real window does."""
     win, record = ov.win, ov._root.geometry
     win.shown, win.pending = FULL, None
+
+    def configured():
+        ov._window_configured(SimpleNamespace(widget=ov._root))
 
     def geometry(spec=None):
         if spec is None:
@@ -256,16 +257,29 @@ def test_after_closing_with_the_key_the_next_popup_still_opens_full(make_ov, mon
             win.pending = size
         else:
             win.shown = size
+            configured()
 
     def raised(hwnd):
         win.raised += 1
         if win.state == "iconic" and win.pending:
             win.shown, win.pending = win.pending, None
         win.state = "normal"
+        configured()
         return True
 
     monkeypatch.setattr(ov._root, "geometry", geometry)
     monkeypatch.setattr(overlay_mod, "raise_without_focus", raised)
+    win.restore_by_hand = lambda: raised(0)
+    win.drag_to = lambda size: geometry(f"{size[0]}x{size[1]}")
+    return win
+
+
+def test_after_closing_with_the_key_the_next_popup_still_opens_full(make_ov, monkeypatch):
+    """The close key restores the full size while minimized, so the next
+    pop-up must not take the cropped height Tk still reports for the full
+    one - or the teleport would 'open' the window to just its alert card."""
+    ov = make_ov()
+    win = real_window_manager(ov, monkeypatch)
     for lid in ("L1", "L2", "L3"):
         arrive(ov, lid)
         assert popped(ov) and win.shown[1] < FULL[1]  # cropped to the card
@@ -274,6 +288,42 @@ def test_after_closing_with_the_key_the_next_popup_still_opens_full(make_ov, mon
     arrive(ov, "L4")
     drain(ov, HotkeyPressed())
     assert win.shown == FULL  # the teleport shows the whole window, mods and all
+
+
+def test_a_window_dragged_taller_stays_that_tall_through_the_next_popup(make_ov, monkeypatch):
+    """After a pop-up closed with the key, the user opens the window by hand
+    and drags it taller to see more history. The next pop-up and teleport
+    must come back at THAT height, not the one from before the drag - which
+    made the window shrink back every alert."""
+    ov = make_ov()
+    win = real_window_manager(ov, monkeypatch)
+    arrive(ov, "L1")
+    drain(ov, PopupKeyPressed())  # minimized, full size pending
+    win.restore_by_hand()
+    assert win.shown == FULL
+    taller = (FULL[0], FULL[1] + 300)
+    win.drag_to(taller)
+    win.state = "iconic"  # minimized by hand
+    arrive(ov, "L2")
+    assert popped(ov) and win.shown[1] < FULL[1]
+    drain(ov, HotkeyPressed())
+    assert win.shown == taller
+
+
+def test_the_ev_caption_names_the_fail_chance_it_already_counts(make_ov):
+    """Right on the EV, so a lower EV than 'worth - price' explains itself."""
+    from dataclasses import replace as with_
+
+    ov = make_ov()
+    ov.win.state = "normal"  # no pop-up needed for this
+    risky = with_(view("L1"), fail_chance=0.15, risks=(("Bismuth", "", 0.15),))
+    drain(ov, AlertsChanged((risky,), new_alert=False, new_view=None))
+    cap = ov._stat_caps["profit"]
+    assert cap.cget("text") == "EV · 15% FAIL"
+    assert cap.cget("fg") == overlay_mod.RISK_FG
+    drain(ov, AlertsChanged((view("L2"),), new_alert=False, new_view=None))
+    assert (cap.cget("text"), cap.cget("fg")) == ("EV", overlay_mod.DIM)  # a clean map
+    assert overlay_mod._ev_caption(1.0) == {"text": "EV · 100% FAIL", "fg": overlay_mod.BAD}
 
 
 def test_the_close_key_does_nothing_without_a_popup(make_ov):

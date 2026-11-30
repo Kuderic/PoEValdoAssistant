@@ -371,6 +371,21 @@ def test_shipped_config_shroud_walker():
     assert result.score == pytest.approx(expected)
 
 
+def test_shipped_config_union_of_souls():
+    """Wording from logs/; 1.3 is the shipped default (tunable in the panel)."""
+    from pathlib import Path
+
+    from sniper.config import load_config
+
+    shipped = load_config(Path(__file__).parent.parent / "config.yaml", state_dir=Path("nowhere"))
+    assert {r.label: r.multiplier for r in shipped.mod_scoring.rules}["Union of Souls"] == 1.3
+    scoring = _shipped_scoring()
+    result = scoring.evaluate(["All Magic and Normal Monsters in Area are in a Union of Souls"])
+    assert result.matched == ("Union of Souls",)
+    expected = scoring._config.base_default * _rule(scoring, "Union of Souls").multiplier
+    assert result.score == pytest.approx(expected)
+
+
 def test_shipped_config_feared_is_red():
     scoring = _shipped_scoring()
     base = _rule(scoring, "The Feared").min_base

@@ -187,6 +187,16 @@ mod_pairings:
     match_all: ["blight", "within 2 metres of a player"]
     multiplier: 2
     note: "Bricks the CC tower strategy"
+  # "Players' Travel Skills are Disabled": no dashing between the lanes.
+  - label: "Blight + no travel skills"
+    match_all: ["blight", "travel skills are disabled"]
+    multiplier: 2
+    note: "Walking between the lanes, monsters leak through"
+  # Every monster has to be reached on foot to be hit at all.
+  - label: "Melee-range only + no travel skills"
+    match_all: ["within 2 metres of a player", "travel skills are disabled"]
+    multiplier: 1.5
+    note: "Every monster must be walked up to before it can be hit"
   # Holding a Blight lane means killing nonstop, and every kill builds
   # Instability while the damage keeps ramping: players die on entry. A
   # half-price Foil Mageblood with these (and void) killed its runner.
@@ -215,6 +225,11 @@ mod_pairings:
     match_all: ["legion", "within 2 metres of a player"]
     multiplier: 2
     note: "Makes the Legion much harder to complete in the time limit"
+  # "Players' Travel Skills are Disabled": no dashing between the packs.
+  - label: "Legion + no travel skills"
+    match_all: ["legion", "travel skills are disabled"]
+    multiplier: 2
+    note: "Makes the Legion much harder to complete in the time limit"
   # Either damage line counts (player "per Equipped Item", minion "per Item
   # Equipped"). Stacks on top of the LEGION and less-damage rules.
   - label: "Legion + less damage"
@@ -229,6 +244,19 @@ mod_pairings:
     regex: true
     multiplier: 2
     note: "Takes too long to clear unless dps build"
+  # "All Magic and Normal Monsters in Area are in a Union of Souls".
+  # Stacks on top of the 100% Delirious rule.
+  - label: "Delirium + Union of Souls"
+    match_all: ["100% delirious", "union of souls"]
+    multiplier: 2
+    note: "Packs take too long to clear unless dps build"
+  # Either damage line counts (player or minion), as for Legion above.
+  # Stacks on top of the less-damage rule.
+  - label: "10% less damage + Union of Souls"
+    match_all: ["less damage per equipped item|less damage per item equipped", "union of souls"]
+    regex: true
+    multiplier: 2
+    note: "Packs take too long to clear unless dps build"
   - label: "Sirus storms + no travel skills"
     match_all: ["deatomisation storms", "travel skills are disabled"]
     multiplier: 1.5
@@ -309,37 +337,50 @@ mod_risks:
     note: "Breaches can't be stabilised: unclearable"
   - label: "Blight"
     match: "blight"
-    unless: "rare monsters each have"
+    unless: "rare monsters each have|travel skills are disabled"
+    regex: true
     fail_chance: 0.10
     note: "Monsters can leak through the towers"
   # "Rare Monsters each have 2 additional Modifiers" (or "1 ... Modifier"):
-  # extra-tanky rares walk through the Blight towers.
+  # extra-tanky rares walk through the Blight towers. Both of these replace
+  # the 10% above (its `unless` names both lines).
   - label: "Blight + rares extra modifiers"
     match_all: ["blight", "rare monsters each have"]
     fail_chance: 0.50
     note: "Buffed rares leak through the towers and fail the Blight"
+  - label: "Blight + no travel skills"
+    match_all: ["blight", "travel skills are disabled"]
+    fail_chance: 0.25
+    note: "Walking between the lanes, monsters leak through"
   - label: "Legion"
     match: "legion"
-    unless: "within 2 metres of a player"
+    unless: "within 2 metres of a player|travel skills are disabled"
+    regex: true
     fail_chance: 0.10
     note: "The Legion encounter can fail"
-  # Replaces the 10% above (its `unless` names the melee line). Stacks with
-  # the "Legion + melee-range only" difficulty pairing: that one prices the
+  # These two replace the 10% above (its `unless` names both lines). Each
+  # stacks with the difficulty pairing of the same name: that one prices the
   # slow clear, this one the chance the encounter times out.
   - label: "Legion + melee-range only"
     match_all: ["legion", "within 2 metres of a player"]
     fail_chance: 0.25
     note: "Packs fought point-blank often outlast the encounter"
-  - label: "Bismuth"
-    match: "bismuth"
-    fail_chance: 0.30
-    note: "Bismuth maps bug out and fail"
-  # One death and the map is over. Stacks with the ×1.3 difficulty rule
-  # of the same name: that one prices the care it takes, this one the death.
+  - label: "Legion + no travel skills"
+    match_all: ["legion", "travel skills are disabled"]
+    fail_chance: 0.25
+    note: "Walking between the packs, the encounter often times out"
+  # One death (or disconnect) and the map is over. Stacks with the ×1.3
+  # difficulty rule of the same name: that one prices the care it takes,
+  # this one the lost run. With The Feared the death is far likelier.
   - label: "1 portal"
     match: "only opens 1 portal"
+    unless: "area contains the feared"
+    fail_chance: 0.05
+    note: "A disconnect ends the map"
+  - label: "1 portal + Feared"
+    match_all: ["only opens 1 portal", "area contains the feared"]
     fail_chance: 0.15
-    note: "One death ends the map"
+    note: "A death or disconnect at The Feared ends the map"
 
 # Difficulty scoring. Every listing gets:
 #   score = max(base_default, min_base of matched rules) x product(multipliers)
@@ -372,7 +413,8 @@ mod_scoring:
       regex: true
       multiplier: 1.5
       warning: yellow
-    - { label: "BISMUTH", match: "bismuth", warning: yellow }
+    # (Bismuth used to warn here and carry a 30% fail risk: it bugged out
+    # and failed maps. GGG fixed that, so it is an ordinary mod now.)
     - { label: "BLIGHT", match: "blight", warning: yellow }
 
     # --- base difficulty: the map's floor, highest wins (not summed)
@@ -440,6 +482,8 @@ mod_scoring:
     - { label: "Apparitions", match: "apparitions", multiplier: 1.2 }
     - { label: "Ruinous Ghosts", match: "ruinous ghosts", multiplier: 1.5 }
     - { label: "Driven mad", match: "driven mad", multiplier: 1.3 }
+    # Real wording: "All Magic and Normal Monsters in Area are in a Union of Souls".
+    - { label: "Union of Souls", match: "union of souls", multiplier: 1.3 }
     - { label: "Enrage on Low Life", match: "enrage on low life", multiplier: 1.3 }
     - { label: "Melee-range damage only", match: "within 2 metres of a player", multiplier: 1.1 }
     # Replaced the old reflect mods. Two-liner: the physical and elemental
