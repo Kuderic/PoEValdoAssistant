@@ -54,10 +54,14 @@ class GameWatcher:
             await asyncio.sleep(self._poll_s)
 
 
-def raise_without_focus(hwnd: int) -> bool:
-    """Put a window on top (topmost) and restore it if minimized, WITHOUT
-    activating it: the game keeps keyboard focus. False when win32 is
-    unavailable or the calls fail; the caller falls back to Tk."""
+def raise_without_focus(hwnd: int, topmost: bool = True) -> bool:
+    """Put a window on top and restore it if minimized, WITHOUT activating
+    it: the game keeps keyboard focus. topmost=False brings it forward just
+    this once: it lands above every ordinary window, the game included, but
+    stays ordinary itself, so the next click elsewhere puts it behind.
+    (Topmost then not-topmost: a plain HWND_TOP raise of a background
+    window does not reliably get above the foreground one.) False when
+    win32 is unavailable or the calls fail; the caller falls back to Tk."""
     if win32gui is None or not hwnd:
         return False
     try:
@@ -65,6 +69,8 @@ def raise_without_focus(hwnd: int) -> bool:
             win32gui.ShowWindow(hwnd, win32con.SW_SHOWNOACTIVATE)
         flags = win32con.SWP_NOMOVE | win32con.SWP_NOSIZE | win32con.SWP_NOACTIVATE
         win32gui.SetWindowPos(hwnd, win32con.HWND_TOPMOST, 0, 0, 0, 0, flags)
+        if not topmost:
+            win32gui.SetWindowPos(hwnd, win32con.HWND_NOTOPMOST, 0, 0, 0, 0, flags)
     except Exception as e:
         event("overlay_raise_failed", reason=repr(e))
         return False

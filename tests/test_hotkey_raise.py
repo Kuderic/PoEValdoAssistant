@@ -25,9 +25,13 @@ def make_ov(monkeypatch):
         pytest.skip("no display")
     root.withdraw()
     raised: list[int] = []
-    monkeypatch.setattr(
-        overlay_mod, "raise_without_focus", lambda hwnd: raised.append(hwnd) or True
-    )
+    tops: list[bool] = []
+
+    def raise_stub(hwnd, topmost=True):
+        tops.append(topmost)
+        return raised.append(hwnd) or True
+
+    monkeypatch.setattr(overlay_mod, "raise_without_focus", raise_stub)
 
     def build(raise_overlay=False, overrides_path=None):
         from dataclasses import replace
@@ -36,6 +40,7 @@ def make_ov(monkeypatch):
         config = replace(config, hotkey=replace(config.hotkey, raise_overlay=raise_overlay))
         ov = Overlay(root, Bus(), config, overrides_path=overrides_path)
         ov.raised = raised
+        ov.raised_topmost = tops
         return ov
 
     yield build

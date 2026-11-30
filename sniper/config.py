@@ -133,6 +133,7 @@ def save_scoring_overrides(
     popup_opacity: float | None = None,
     popup_key: str | None = None,
     muted_tiers: tuple[str, ...] | None = None,
+    always_on_top: bool | None = None,
 ) -> None:
     """Persist tuning-panel values (numbers, hotkey combo, alert volume;
     match patterns stay in config.yaml)."""
@@ -183,6 +184,8 @@ def save_scoring_overrides(
         data["popup_key"] = popup_key
     if muted_tiers is not None:
         data["muted_tiers"] = list(muted_tiers)
+    if always_on_top is not None:
+        data["always_on_top"] = always_on_top
     path.write_text(yaml.safe_dump(data, allow_unicode=True, sort_keys=False), encoding="utf-8")
 
 
@@ -205,6 +208,7 @@ def load_extra_overrides(path: Path) -> dict:
         "popup_opacity",
         "popup_key",
         "muted_tiers",
+        "always_on_top",
         *JACKPOT_KEYS,
     )
     return {k: raw[k] for k in keys if raw.get(k) is not None}
@@ -304,6 +308,14 @@ class PopupConfig:
     # a global key, passed through to the game (never swallowed), that acts
     # only while the pop-up is showing. Empty = no key.
     dismiss_key: str = "esc"
+
+
+@dataclass(frozen=True)
+class WindowConfig:
+    # True: the overlay stays above every other window, the game included.
+    # False: an ordinary window that goes behind whatever is clicked; an
+    # alert or the hotkey still brings it forward once.
+    always_on_top: bool = True
 
 
 @dataclass(frozen=True)
@@ -495,6 +507,7 @@ class Config:
     updates: UpdatesConfig = field(default_factory=UpdatesConfig)
     shop_overlay: ShopOverlayConfig = field(default_factory=ShopOverlayConfig)
     popup: PopupConfig = field(default_factory=PopupConfig)
+    window: WindowConfig = field(default_factory=WindowConfig)
     # folder for per-user state: scoring_overrides.yaml, price_cache.json
     state_dir: Path = field(default_factory=Path)
 
@@ -639,6 +652,10 @@ def load_config(
             f"popup.opacity must be between {POPUP_MIN_OPACITY} and 1, got {popup.opacity}"
         )
     popup = replace(popup, opacity=opacity, dismiss_key=str(popup.dismiss_key or "").strip())
+
+    window = build(WindowConfig, "window")
+    if not isinstance(window.always_on_top, bool):
+        raise ConfigError("window.always_on_top must be true or false")
 
     rules = []
     for i, entry in enumerate(raw.get("mod_warnings") or []):
@@ -832,6 +849,8 @@ def load_config(
         popup = replace(popup, opacity=opacity)
     if "popup_key" in extra:  # "" is a choice too: no key
         popup = replace(popup, dismiss_key=str(extra["popup_key"]).strip())
+    if "always_on_top" in extra:
+        window = replace(window, always_on_top=extra["always_on_top"] is True)
     for key in JACKPOT_KEYS:
         if key in extra and not _retired(float(extra[key]), key, RETIRED_JACKPOT_BARS):
             alerts = replace(alerts, **{key: max(0.0, float(extra[key]))})
@@ -869,6 +888,7 @@ def load_config(
         updates=updates,
         shop_overlay=shop,
         popup=popup,
+        window=window,
         state_dir=state,
     )
 

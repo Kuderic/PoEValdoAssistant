@@ -887,6 +887,8 @@ class Overlay:
         self._current_running_cost = config.thresholds.running_cost
         self._current_combo = config.hotkey.combo
         self._raise_on_hotkey = config.hotkey.raise_overlay
+        # off: an ordinary window the game (or anything clicked) covers
+        self._always_on_top = config.window.always_on_top
         # Alert pop-up (config.popup): an alert arriving while this window is
         # minimized brings it back without focus, cropped to its alert card
         # and see-through. The teleport hotkey (or a travel, or a click on
@@ -976,7 +978,7 @@ class Overlay:
         root.title(TITLE)
         self._icon_images = app_icon.apply(root)  # kept referenced: see icon.apply
         root.configure(bg=BG)
-        root.attributes("-topmost", True)
+        root.attributes("-topmost", self._always_on_top)
         root.geometry("515x800+40+40")
         # the four-column headline needs the width; below this the numbers
         # and their unit captions start clipping
@@ -2481,12 +2483,23 @@ class Overlay:
             hwnd = int(root.wm_frame(), 16)
         except (tk.TclError, ValueError):
             hwnd = 0
-        if not raise_without_focus(hwnd):
+        if not raise_without_focus(hwnd, topmost=self._always_on_top):
             # no deiconify here: it activates the window, and Windows answers
             # a background activation with a taskbar flash
             root.lift()
-            root.attributes("-topmost", True)
+            root.attributes("-topmost", self._always_on_top)
         event("overlay_raised")
+
+    def _set_always_on_top(self, on: bool) -> None:
+        """Off: the window (and the Settings window) become ordinary
+        windows, and the next click on another one puts them behind it."""
+        if on == self._always_on_top:
+            return
+        self._always_on_top = on
+        self._root.attributes("-topmost", on)
+        if self._tune_window is not None and self._tune_window.winfo_exists():
+            self._tune_window.attributes("-topmost", on)
+        event("always_on_top_changed", on=on)
 
     # ------------------------------------------------------------ alert pop-up
 
@@ -3480,7 +3493,7 @@ class Overlay:
         self._tune_window = win
         win.title("Settings")
         win.configure(bg=BG)
-        win.attributes("-topmost", True)
+        win.attributes("-topmost", self._always_on_top)
         win.geometry("+460+40")
 
         # ---- pinned header: search box, tab bar and the save/error note.
@@ -3939,6 +3952,37 @@ class Overlay:
             (
                 f"bring overlay to front on press {raise_hint} raise window focus".casefold(),
                 [raise_name, raise_btn],
+            )
+        )
+        # same kind of toggle: applies and saves on click
+        top_state = [self._always_on_top]
+        card, r = next_row()
+        top_hint = (
+            "On: this window stays above every other window, the\n"
+            "game included. Off: clicking the game or any other\n"
+            "window puts it behind. An alert pop-up or the hotkey\n"
+            "still brings it forward, without taking the keyboard."
+        )
+        top_name = row_label(card, r, "Always on top", top_hint)
+        top_btn = tk.Label(card, bg=BOX, font=self._font("ui", 9), padx=8, cursor="hand2")
+
+        def show_top() -> None:
+            on = top_state[0]
+            top_btn.config(text="☑ On" if on else "☐ Off", fg=GOOD if on else DIM)
+
+        def toggle_top(_event=None) -> None:
+            top_state[0] = not top_state[0]
+            show_top()
+            collect(save=True)
+
+        show_top()
+        top_btn.bind("<Button-1>", toggle_top)
+        top_btn.grid(row=r, column=1, columnspan=2, padx=(2, 12), pady=2, sticky="w")
+        self._top_toggle = (top_btn, toggle_top)  # for tests
+        sections[-1]["rows"].append(
+            (
+                f"always on top {top_hint} window behind topmost front".casefold(),
+                [top_name, top_btn],
             )
         )
         vol_e = field("Alert volume (0 - 1)", _fmt(self._volume), search="sound")
@@ -4418,6 +4462,7 @@ class Overlay:
             self._current_running_cost = new_flat
             self._current_combo = new_combo
             self._raise_on_hotkey = raise_state[0]
+            self._set_always_on_top(top_state[0])
             self._set_popup(popup_state[0], new_opacity, new_popup_key)
             bars = (
                 new_jp_net,
@@ -4488,6 +4533,7 @@ class Overlay:
                     popup_enabled=popup_state[0],
                     popup_opacity=new_opacity,
                     popup_key=new_popup_key,
+                    always_on_top=top_state[0],
                 )
             # never claim a pinned price was saved: it lives for this session
             # only, and "Saved" would read as a promise the app does not keep

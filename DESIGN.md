@@ -757,6 +757,11 @@ listing can still be judged after its alert has gone.
   `SetWindowPos(HWND_TOPMOST, SWP_NOACTIVATE)` / `SW_SHOWNOACTIVATE`
   (`gamewindow.raise_without_focus`) - never activating it, so the game
   keeps the keyboard. The press publishes `HotkeyPressed` on the bus first.
+- `window.always_on_top` (⚙ panel toggle, on by default). Off, the overlay
+  and its Settings window are ordinary (`-topmost` false), so a click on the
+  game puts them behind; `raise_without_focus(topmost=False)` then raises
+  with `HWND_TOPMOST` followed at once by `HWND_NOTOPMOST`, which lands the
+  window above every ordinary window, still without activating it.
 - Hotkey is inert (no-op with a soft warning) if the PoE process is not
   detected.
 - A press while the alert pop-up shows also opens the whole window (see

@@ -133,7 +133,7 @@ def make_ov(monkeypatch):
 
     monkeypatch.setattr(root, "geometry", geometry)
 
-    def raised(hwnd):
+    def raised(hwnd, topmost=True):
         win.raised += 1
         win.state = "normal"
         return True
@@ -259,7 +259,7 @@ def real_window_manager(ov, monkeypatch):
             win.shown = size
             configured()
 
-    def raised(hwnd):
+    def raised(hwnd, topmost=True):
         win.raised += 1
         if win.state == "iconic" and win.pending:
             win.shown, win.pending = win.pending, None

@@ -91,6 +91,13 @@ hotkey:
   # minimized) without taking focus from the game. Also in the ⚙ panel.
   raise_overlay: true
 
+# true: the overlay stays above every other window, the game included.
+# false: an ordinary window - clicking the game or any other window puts it
+# behind. An alert pop-up or the hotkey still brings it forward once,
+# without taking focus. Also in the ⚙ panel (General).
+window:
+  always_on_top: true
+
 # The alert pop-up, for running the overlay minimized: when an alert arrives
 # while it is minimized, it comes back (without taking focus from the game)
 # showing only its alert card, see-through. The teleport hotkey opens the

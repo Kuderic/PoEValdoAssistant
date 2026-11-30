@@ -19,6 +19,7 @@ class FakeWin32:
         self.foreground = foreground
         self.grant = grant
         self.calls: list[tuple] = []
+        self.z_order: list[int] = []  # SetWindowPos insert-after, in order
 
     # win32gui
     def EnumWindows(self, cb, param):
@@ -46,6 +47,7 @@ class FakeWin32:
 
     def SetWindowPos(self, *args):
         self.calls.append(("pos", args[0]))
+        self.z_order.append(args[1])
 
     def FlashWindowEx(self, hwnd, flags, count, timeout):
         self.calls.append(("flash_stop", hwnd))
@@ -64,6 +66,7 @@ def fake(monkeypatch):
             SWP_NOSIZE=1,
             SWP_NOACTIVATE=0x10,
             HWND_TOPMOST=-1,
+            HWND_NOTOPMOST=-2,
             FLASHW_STOP=0,
         )
         api = types.SimpleNamespace(keybd_event=lambda *a: f.calls.append(("alt",)))
@@ -99,3 +102,13 @@ def test_raising_the_overlay_never_flashes_it(fake):
     assert gamewindow.raise_without_focus(55) is True
     assert f.calls == [("pos", 55), ("flash_stop", 55)]
     assert f.foreground == POE  # the game keeps the keyboard
+    assert f.z_order == [-1]  # and it stays topmost
+
+
+def test_with_always_on_top_off_the_raise_leaves_it_an_ordinary_window(fake):
+    """Forward once (topmost), then straight back to not-topmost: above the
+    game for now, behind it again on the next click there."""
+    f = fake(foreground=POE)
+    assert gamewindow.raise_without_focus(55, topmost=False) is True
+    assert f.z_order == [-1, -2]
+    assert f.foreground == POE
