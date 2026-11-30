@@ -22,9 +22,19 @@ from pathlib import Path
 
 from sniper import __version__, logging_setup, paths, pricecache
 from sniper.alerts import AlertStore
+from sniper.auto import (
+    PURCHASE_ARM_S,
+    PendingPurchase,
+    auto_priority,
+    auto_travel_reason,
+    cell_click_screen,
+    click_screen,
+    is_hideout,
+)
 from sniper.bus import (
     AlertsChanged,
     AreaEntered,
+    AutoAction,
     Bus,
     ClickOutcome,
     ClientLogStatus,
@@ -42,14 +52,21 @@ from sniper.bus import (
     UpdateStatus,
     WarmupStatus,
 )
-from sniper.config import Config, ConfigError, load_config
-from sniper.gamewindow import GameWatcher, focus_poe_window
+from sniper.config import (
+    AutoTravelConfig,
+    Config,
+    ConfigError,
+    auto_travel_to_mapping,
+    load_config,
+)
+from sniper.gamewindow import GameWatcher, focus_poe_window, game_client_rect
 from sniper.logging_setup import event
 from sniper.models import ClickResult, Decision
 from sniper.modrules import ModRules
 from sniper.ninja import NinjaBackoff, NinjaClient
 from sniper.prices import PriceBook
 from sniper.server import SniperServer
+from sniper.shopgrid import DEFAULT_GRID, SHOP_OVERLAY_NAME, load_saved
 
 # How long the startup warm-up will wait WITHOUT PROGRESS before giving up
 # and letting listings through on fallback prices. A stall timer, not a
@@ -101,6 +118,17 @@ class App:
         )
         # alert tiers switched off in the settings (config.ALERT_TIERS)
         self.muted_tiers: frozenset[str] = frozenset(config.alerts.muted_tiers)
+        # Opt-in automatic travel/purchase (config.auto_travel). Off by
+        # default; the settings panel swaps it live.
+        self.auto: AutoTravelConfig = config.auto_travel
+        self._auto_task: asyncio.Task | None = None
+        self._auto_pending_id: str | None = None
+        self._auto_pending_decision: Decision | None = None
+        self._auto_last_at = 0.0  # monotonic time of the last auto travel
+        self._auto_purchase: PendingPurchase | None = None
+        self._auto_buy_task: asyncio.Task | None = None
+        self._auto_buy_id: str | None = None  # the listing the buy task is for
+        self._auto_travel_id: str | None = None  # the travel awaiting a result
         self.server = SniperServer(
             config,
             self.book,
@@ -307,8 +335,43 @@ class App:
             self._push_alerts(
                 new_alert=True, new_view=self.store.view_of(decision.listing.listing_id)
             )
+            self._schedule_auto(decision)
 
     def _on_click_result(self, result: ClickResult) -> None:
+        # An automatic travel that turns out sold/delisted must not leave a
+        # purchase armed: the next area load will not be that shop. The load
+        # may already have scheduled the click (the userscript's failure can
+        # arrive up to ~3s after its optimistic ok), so cancel that too.
+        if not result.ok and (
+            (
+                self._auto_purchase is not None
+                and self._auto_purchase.listing_id == result.listing_id
+            )
+            or self._auto_buy_id == result.listing_id
+        ):
+            self._auto_purchase = None
+            if self._auto_buy_task is not None:
+                self._auto_buy_task.cancel()
+            self._auto_buy_task = None
+            self._auto_buy_id = None
+            event(
+                "auto_buy_cancelled",
+                listing_id=result.listing_id,
+                reason=result.reason,
+            )
+            self._auto_note(
+                "skip",
+                "Auto buy cancelled: the listing is gone",
+                result.listing_id,
+            )
+        if self._auto_travel_id == result.listing_id:
+            if not result.ok:
+                event(
+                    "auto_travel_failed",
+                    listing_id=result.listing_id,
+                    reason=result.reason,
+                )
+            self._auto_travel_id = None
         # A failed travel hands back the runners-up the press cleared, so the
         # next-best alert takes the top slot instead of an empty overlay.
         # Pushed before the outcome so both land in one overlay drain: the
@@ -335,11 +398,259 @@ class App:
         if self.bus:
             self.bus.put(AlertsChanged(self.store.views(), new_alert=new_alert, new_view=new_view))
 
+    # ----------------------------------------------------- opt-in automation
+
+    def _auto_note(self, kind: str, text: str, listing_id: str = "", key: str = "") -> None:
+        """Surface an automatic action without pretending it was a user
+        input. The overlay puts `text` in its status line; the log has the
+        structured details."""
+        event("auto_action", kind=kind, listing_id=listing_id, key=key, text=text)
+        if self.bus:
+            self.bus.put(AutoAction(kind=kind, listing_id=listing_id, key=key, text=text))
+
+    def set_auto_travel(self, auto: AutoTravelConfig) -> None:
+        """Settings panel: swap the opt-in automation live (asyncio thread)."""
+        self.auto = auto
+        if not auto.enabled:
+            for task in (self._auto_task, self._auto_buy_task):
+                if task is not None:
+                    task.cancel()
+            self._auto_task = None
+            self._auto_buy_task = None
+            self._auto_pending_id = None
+            self._auto_pending_decision = None
+            self._auto_purchase = None
+            self._auto_buy_id = None
+            self._auto_travel_id = None
+        event("auto_travel_updated", **auto_travel_to_mapping(auto))
+
+    def _schedule_auto(self, decision: Decision) -> None:
+        """Queue one automatic travel for a just-raised alert when the
+        opt-in config says so. A better alert arriving inside the delay
+        preempts the queued one; the cooldown applies to completed travels,
+        not to the queue."""
+        auto = self.auto
+        if not auto.enabled or decision.verdict != "alert":
+            return
+        if decision.listing.generic and not auto.include_generic:
+            return
+        tier = self.store.tier_of(decision)
+        reason = auto_travel_reason(
+            auto,
+            tier=tier,
+            net_div=decision.net_div,
+            generic=decision.listing.generic,
+        )
+        if not reason:
+            return
+        lid = decision.listing.listing_id
+        if not self.watcher.running.is_set():
+            event("auto_travel_skipped", listing_id=lid, reason="poe_not_running")
+            return
+        if time.monotonic() - self._auto_last_at < auto.cooldown_s:
+            event("auto_travel_skipped", listing_id=lid, reason="cooldown")
+            self._auto_note(
+                "skip", f"Auto travel skipped (cooldown) · {decision.key}", lid, decision.key
+            )
+            return
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            event("auto_travel_skipped", listing_id=lid, reason="no_event_loop")
+            return
+        candidate = auto_priority(tier, decision.net_div, decision.difficulty)
+        if self._auto_pending_decision is not None:
+            current = auto_priority(
+                self.store.tier_of(self._auto_pending_decision),
+                self._auto_pending_decision.net_div,
+                self._auto_pending_decision.difficulty,
+            )
+            if candidate <= current:
+                event("auto_travel_skipped", listing_id=lid, reason="better_one_pending")
+                return
+            # a better alert arrived inside the delay: replace the queued one
+            if self._auto_task is not None:
+                self._auto_task.cancel()
+        self._auto_pending_id = lid
+        self._auto_pending_decision = decision
+        self._auto_task = asyncio.create_task(self._auto_travel_after(lid, reason))
+        event(
+            "auto_travel_scheduled",
+            listing_id=lid,
+            key=decision.key,
+            reason=reason,
+            tier=tier,
+            net_div=round(decision.net_div or 0, 2),
+        )
+        self._auto_note("scheduled", f"Auto travel queued · {decision.key}", lid, decision.key)
+
+    async def _auto_travel_after(self, listing_id: str, reason: str) -> None:
+        """The delay, then one click_travel. No user press started this, and
+        nothing is retried: a failure just returns to normal alerting."""
+        try:
+            await asyncio.sleep(max(0.0, self.auto.delay_s))
+            if not self.auto.enabled:
+                event("auto_travel_skipped", listing_id=listing_id, reason="disabled")
+                return
+            if not self.watcher.running.is_set():
+                event("auto_travel_skipped", listing_id=listing_id, reason="poe_not_running")
+                return
+            alert = self.store.consume(listing_id)
+            self._push_alerts(new_alert=False)
+            if alert is None:
+                event("auto_travel_skipped", listing_id=listing_id, reason="alert_gone")
+                return
+            self._auto_last_at = time.monotonic()
+            self._auto_travel_id = listing_id
+            event(
+                "auto_travel",
+                listing_id=listing_id,
+                key=alert.decision.key,
+                reason=reason,
+                net_div=round(alert.decision.net_div or 0, 2),
+            )
+            self._auto_note(
+                "travel", f"AUTO TRAVEL · {alert.decision.key}", listing_id, alert.decision.key
+            )
+            await self._travel(alert, auto=True)
+        except asyncio.CancelledError:
+            event("auto_travel_cancelled", listing_id=listing_id)
+            raise
+        except Exception as e:  # automation must never kill the app
+            event("auto_travel_error", listing_id=listing_id, error=repr(e))
+            self._auto_note("error", f"Auto travel failed: {e}", listing_id)
+        finally:
+            if self._auto_pending_id == listing_id:
+                self._auto_pending_id = None
+                self._auto_pending_decision = None
+                self._auto_task = None
+
+    def _arm_purchase(self, alert) -> None:
+        """After an automatic travel goes out, remember where the item sits
+        so its cell can be clicked when the seller's hideout loads."""
+        stash = alert.decision.listing.stash
+        lid = alert.decision.listing.listing_id
+        if stash is None:
+            event("auto_buy_skipped", listing_id=lid, reason="no_stash_position")
+            self._auto_note("skip", "Auto buy skipped: no stash position", lid, alert.decision.key)
+            return
+        # a new purchase supersedes one still waiting (a second auto travel
+        # before the first buy fired must not click the old cell in a new shop)
+        if self._auto_buy_task is not None:
+            self._auto_buy_task.cancel()
+            self._auto_buy_task = None
+            self._auto_buy_id = None
+        tier = self.store.tier_of(alert.decision)
+        self._auto_purchase = PendingPurchase(
+            listing_id=lid,
+            key=alert.decision.key,
+            seller=alert.decision.listing.seller,
+            x=stash.x,
+            y=stash.y,
+            tier=tier,
+            deadline=time.monotonic() + PURCHASE_ARM_S,
+        )
+        event(
+            "auto_buy_armed",
+            listing_id=lid,
+            stash=[stash.name, stash.x, stash.y],
+            seller=alert.decision.listing.seller,
+        )
+        self._auto_note("armed", f"Auto buy armed · {alert.decision.key}", lid, alert.decision.key)
+
+    def area_entered(self, area: str) -> None:
+        """PoE's log says an area load started. The first hideout load after
+        an automatic travel is the seller's; schedule the one purchase click
+        there. A map or town load is ignored (and the arm expires)."""
+        pending = self._auto_purchase
+        if pending is None:
+            return
+        if not is_hideout(area):
+            event("auto_buy_ignored_area", listing_id=pending.listing_id, area=area)
+            return
+        if time.monotonic() > pending.deadline:
+            self._auto_purchase = None
+            event("auto_buy_skipped", listing_id=pending.listing_id, reason="hideout_timeout")
+            return
+        if not self.auto.enabled or not self.auto.buy:
+            self._auto_purchase = None
+            return
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            event("auto_buy_skipped", listing_id=pending.listing_id, reason="no_event_loop")
+            return
+        self._auto_purchase = None
+        event("auto_buy_scheduled", listing_id=pending.listing_id, area=area)
+        self._auto_note(
+            "buying", f"Hideout loaded · buying {pending.key}", pending.listing_id, pending.key
+        )
+        self._auto_buy_id = pending.listing_id
+        self._auto_buy_task = asyncio.create_task(self._auto_buy_after(pending))
+
+    async def _auto_buy_after(self, pending: PendingPurchase) -> None:
+        """Wait out the loading screen, then click the item's cell once."""
+        try:
+            await asyncio.sleep(max(0.0, self.auto.buy_delay_s))
+            if not self.auto.enabled or not self.auto.buy:
+                event("auto_buy_skipped", listing_id=pending.listing_id, reason="disabled")
+                return
+            if not self.watcher.running.is_set():
+                event("auto_buy_skipped", listing_id=pending.listing_id, reason="poe_not_running")
+                return
+            ok, detail = await asyncio.get_running_loop().run_in_executor(
+                None, self._click_purchase, pending
+            )
+            event(
+                "auto_buy",
+                listing_id=pending.listing_id,
+                key=pending.key,
+                stash=[pending.x, pending.y],
+                ok=ok,
+                detail=detail,
+            )
+            if ok:
+                self._auto_note(
+                    "buy", f"AUTO BUY · clicked {pending.key} at Faustus", pending.listing_id
+                )
+            else:
+                self._auto_note(
+                    "error", f"Auto buy failed: {detail}", pending.listing_id, pending.key
+                )
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            event("auto_buy_error", listing_id=pending.listing_id, error=repr(e))
+            self._auto_note("error", f"Auto buy failed: {e}", pending.listing_id, pending.key)
+        finally:
+            if self._auto_buy_id == pending.listing_id:
+                self._auto_buy_id = None
+                self._auto_buy_task = None
+
+    def _click_purchase(self, pending: PendingPurchase) -> tuple[bool, str]:
+        """Executor side of an automatic purchase: focus the game, map the
+        item's stash cell to the screen, and click it once. The shop grid is
+        read from shop_overlay.yaml at click time so a calibration made
+        earlier in this session is already in force."""
+        if not focus_poe_window(self.config.game.window_title):
+            return False, "focus_failed"
+        time.sleep(0.12)  # let the foreground switch settle
+        rect = game_client_rect(self.config.game.window_title)
+        if rect is None:
+            return False, "game_window_not_found"
+        saved = load_saved(self.config.state_dir / SHOP_OVERLAY_NAME)
+        grid = saved.get("grid") or self.config.shop_overlay.grid or DEFAULT_GRID
+        sx, sy = cell_click_screen(rect, grid, pending.x, pending.y)
+        if not click_screen(sx, sy):
+            return False, "click_failed"
+        return True, f"clicked {sx},{sy}"
+
     # ------------------------------------------------------------ travel path
 
     async def hotkey_pressed(self) -> None:
-        """One user press = at most one click_travel (hard ToS constraint).
-        Runs on the asyncio loop, scheduled by the keyboard hook thread."""
+        """One user press = at most one click_travel (the default path; the
+        opt-in auto_travel exception is separate). Runs on the asyncio loop,
+        scheduled by the keyboard hook thread."""
         if self.bus:
             self.bus.put(HotkeyPressed())  # overlay comes forward if set to
         alert = self.store.consume_best()
@@ -424,7 +735,7 @@ class App:
         )
         await self._travel(alert)
 
-    async def _travel(self, alert, retravel: bool = False) -> None:
+    async def _travel(self, alert, retravel: bool = False, auto: bool = False) -> None:
         import time
 
         lid = alert.decision.listing.listing_id
@@ -443,8 +754,15 @@ class App:
             # never happened
             if self.store.settle_travel(lid, False):
                 self._push_alerts(new_alert=False)
+            if auto:
+                self._auto_travel_id = None
+                self._auto_purchase = None
+                self._auto_buy_id = None
             if self.bus:
                 self.bus.put(ClickOutcome(lid, False, "tab gone - travel not sent"))
+        elif auto and self.auto.buy:
+            # armed right away; a later item_no_longer_available cancels it
+            self._arm_purchase(alert)
         # click first (latency-critical), then bring the game to front
         await asyncio.get_running_loop().run_in_executor(
             None, focus_poe_window, self.config.game.window_title
@@ -829,12 +1147,19 @@ def run_with_overlay(config: Config, updated_from: str | None = None) -> bool:
     thread.start()
 
     # PoE's client log tells the shop marker when the seller's hideout loads;
-    # its own thread, off the detection path entirely
+    # its own thread, off the detection path entirely. The async side also
+    # needs the load for an automatic purchase.
     from sniper.clientlog import ClientLogWatcher
+
+    def on_area(area: str) -> None:
+        bus.put(AreaEntered(area))
+        if not loop.is_closed():
+            with contextlib.suppress(RuntimeError):
+                loop.call_soon_threadsafe(app.area_entered, area)
 
     client_log = ClientLogWatcher(
         config.game.process_names,
-        on_area=lambda area: bus.put(AreaEntered(area)),
+        on_area=on_area,
         on_status=lambda path: bus.put(ClientLogStatus(path)),
         override=config.shop_overlay.client_log,
     )
@@ -880,6 +1205,9 @@ def run_with_overlay(config: Config, updated_from: str | None = None) -> bool:
     def on_muted_tiers(tiers: tuple[str, ...]) -> None:
         loop.call_soon_threadsafe(app.set_muted_tiers, tiers)
 
+    def on_auto_change(auto: AutoTravelConfig) -> None:
+        loop.call_soon_threadsafe(app.set_auto_travel, auto)
+
     restart = {"requested": False}
 
     def on_update_install() -> None:
@@ -915,6 +1243,7 @@ def run_with_overlay(config: Config, updated_from: str | None = None) -> bool:
         on_price_recheck=on_price_recheck,
         on_jackpot_change=on_jackpot_change,
         on_muted_tiers=on_muted_tiers,
+        on_auto_change=on_auto_change,
         overrides_path=config.state_dir / SCORING_OVERRIDES_NAME,
         on_update_install=on_update_install,
         on_popup_key=on_popup_key,

@@ -3,7 +3,9 @@
 Tool that watches live searches on the official PoE trade site for Valdo's
 Puzzle Box foil maps, add warnings for certain mod combinations, 
 computes profit margin against market prices, and lets
-the user travel to the seller's hideout with a single hotkey press.
+the user travel to the seller's hideout with a single hotkey press. An
+optional, off-by-default `auto_travel` section can travel and buy without a
+press (see the exception below).
 
 Trade context: PoE 3.27+ asynchronous trading. There are no whispers. The
 trade site's "Travel to Hideout" button teleports the logged-in player to the
@@ -11,17 +13,22 @@ seller's hideout, where the purchase is completed manually at Faustus.
 
 ## Hard constraints (never violate)
 
-- **One user input = one server action.** The travel click fires only in
-  direct response to a single global hotkey press by the user. Never
-  auto-click "Travel to Hideout" on detection, never queue clicks, never
-  retry a click without a new hotkey press. This is a GGG ToS boundary
+- **One user input = one server action, by default.** The travel click fires
+  only in direct response to a single global hotkey press or overlay click by
+  the user. Never auto-click "Travel to Hideout" on detection, never queue
+  clicks, never retry a click without a new input. This is a GGG ToS
+  boundary. **Documented exception:** the opt-in `auto_travel` feature
+  (`config.auto_travel`, off by default) travels and optionally clicks the
+  item at Faustus without an input. Keep it off unless the user explicitly
+  enables it; it must stay gated, single-shot and non-retrying, and its risk
+  must stay documented. No other path may bypass the default.
 - Data source for listings is the browser's live search pages (push-based).
   Do not poll the trade search API for sniping.
 - Any supplementary HTTP requests (poe.ninja, static data) must parse and
   respect rate-limit headers and back off on 429.
 - `POESESSID` or any auth material lives in `.env`, never in code or git.
 - The hotkey is disabled unless the PoE game client process is detected
-  running.
+  running. The automatic path has the same gate.
 - The alert overlay must show price **and currency** prominently and flag
   currency mismatches (see Scam guard in DESIGN.md).
 

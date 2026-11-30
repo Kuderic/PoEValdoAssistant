@@ -9,11 +9,12 @@ no whispers, you complete the purchase manually at Faustus.
 
 <img src="docs/overlay-alert.png" alt="Valdo Sniper overlay: an Emperor's Mastery map alerting at +48 divine EV and score +45.5, with its difficulty-scored mods, a deadly-pairing warning, two runner-up alerts, and the live feed of recent listings" width="420">
 
-**Trade etiquette / ToS stance (non-negotiable, see CLAUDE.md):** one user
-input = one server action. The Travel click fires only in direct response to
-your hotkey press or overlay click — never on detection, never queued, never
-retried. Listings come from the browser's live-search push, never from
-polling the trade API.
+**Trade etiquette / ToS stance:** by default, one user input = one server
+action. The Travel click fires only in direct response to your hotkey press
+or overlay click — never on detection, never queued, never retried. Listings
+come from the browser's live-search push, never from polling the trade API.
+The one deliberate exception is the **opt-in** [`auto_travel`](#automatic-travel-and-purchase-opt-in)
+section, which is off by default.
 
 ---
 
@@ -161,10 +162,10 @@ risk step aside for a more specific one, which is how plain Ultimatum (10%),
 Ultimatum with less damage or delirium (25%) and Ultimatum with a fatal timer
 (80%) avoid stacking.
 
-**The ⚙ panel is in four tabs**: *Alerts* (alert and jackpot bars), *Map
-scoring* (failure risks, deadly pairings, difficulty rules), *Searches*
-(live-search presets, reward price pins) and *General* (hotkey, sound,
-files). Every change applies and saves as you type. The **search box** at
+**The ⚙ panel is in four tabs**: *Alerts* (alert and jackpot bars, auto
+travel & buy), *Map scoring* (failure risks, deadly pairings, difficulty
+rules), *Searches* (live-search presets, reward price pins) and *General*
+(hotkey, sound, files). Every change applies and saves as you type. The **search box** at
 the top looks through all four tabs at once: type part of a mod or setting
 name (`ghost`, `jackpot`) to see just those rows, or a section name (`risk`,
 `pairing`) to see all of it; each result says which tab it lives on. Esc
@@ -419,6 +420,47 @@ tab refreshes that listing — the site locks a used Travel button until then
 — and clicks Travel once. Each click is one travel; nothing repeats on its
 own.
 
+### Automatic travel and purchase (opt-in)
+
+`auto_travel` lets the app act **without a hotkey press**: a matching alert
+is travelled to by itself and, optionally, the item is bought at Faustus.
+It is **off by default** and is the one deliberate exception to the app's
+one-input-one-action rule — enable it only if you understand the trade-off.
+
+```yaml
+auto_travel:
+  enabled: true
+  tiers: [jackpot, super, mega]   # category rule
+  min_ev: 40                      # or EV rule, in divines (0 = off)
+  cooldown_s: 8
+  buy: true                       # click the item's cell at Faustus
+  buy_delay_s: 3
+```
+
+- **Two rules, either one triggers**: the alert's tier is in `tiers`, or its
+  EV is at least `min_ev`. Both are editable in **⚙ Settings → Alerts →
+  Auto travel & buy**. `normal`, `jackpot`, `super` and `mega` are the tier
+  names. Nothing travels while `enabled` is off.
+- **One at a time, with a brake.** `cooldown_s` allows at most one automatic
+  travel per interval. A better alert (higher tier, then higher score)
+  arriving during the short `delay_s` replaces the one still queued.
+- **Buying** waits for PoE's client log to report the seller's hideout, waits
+  `buy_delay_s` for the loading screen, then clicks the item's cell **once**
+  in Faustus' Merchant window. It uses the calibrated Shop marker grid
+  (⚙ → General → Shop marker), so calibrate it first, and run PoE in
+  windowed/borderless mode. It does not confirm a second dialog and never
+  retries: a sold item is simply reported as a failed travel.
+- **Non-Valdo live searches** have no EV and no tier, so they only auto-travel
+  when `include_generic: true` (every hit).
+- **Saving:** the panel writes these values to `scoring_overrides.yaml`; they
+  survive restarts and win over `config.yaml`.
+- **Every action is logged**: `auto_travel_scheduled`, `auto_travel`,
+  `auto_buy_armed`, `auto_buy_scheduled`, `auto_buy` (with `ok` and the click
+  coordinates), plus the `auto_*_skipped` reasons.
+
+Only the auto-travel path can click without you. The hotkey, the overlay
+clicks and every other rule are unchanged.
+
 **Shop marker:** once a travel lands, the item's cell is outlined over the
 game as the seller's hideout loads, so you can click it the moment the shop
 opens. The box is coloured by the alert's tier, as in the app: green for a
@@ -636,6 +678,10 @@ them when you know better than the market average, e.g. right after a patch.
 | `popup.enabled` / `.opacity` / `.dismiss_key` | Alert pop-up while minimized (on) / its opacity (0.8, from 0.2) / the key that minimizes it again (`esc`; empty = none). All three also in ⚙ Settings → General |
 | `shop_overlay.enabled` / `.seconds` | Outline the item in Faustus' shop after a travel (on) / for how long (60s). Toggle and calibration also in ⚙ Settings → General |
 | `shop_overlay.grid` / `.client_log` | The Merchant grid measured at some resolution (default: 2560×1440) / PoE's log path when it isn't found automatically |
+| `auto_travel.enabled` / `.tiers` / `.min_ev` | Opt-in automatic travel (off): category rule (normal/jackpot/super/mega) and/or EV bar in divines. Also in ⚙ Settings → Alerts |
+| `auto_travel.cooldown_s` / `.delay_s` | One automatic travel per cooldown (8s) / pause before its Travel click (0.5s) |
+| `auto_travel.buy` / `.buy_delay_s` | Click the item's cell at Faustus after the hideout loads (off) / how long to wait first (3s) |
+| `auto_travel.include_generic` | Let non-Valdo live-search hits auto-travel too (off) |
 | `alerts.expiry_seconds` | How long an alert stays travel-able (16) |
 | `alerts.volume` | 0.0–1.0, also in the ⚙ panel |
 | `alerts.sound_style` | `short`: built-in 0.1–0.2 s blips. `jingle` (default): soft 0.35–0.4 s chimes. Jackpots get a ~1 s fanfare in each (bright / chimed / the Windows alarm). `windows`: the longer Windows sounds. Also in ⚙ Settings → General. Your own `.wav` settings win either way |

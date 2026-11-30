@@ -25,6 +25,11 @@ user presses the hotkey **once** -> program sends `click_travel` for that
 listing and focuses the game window -> user completes the purchase at
 Faustus manually.
 
+The optional, off-by-default `auto_travel` path (see "Automatic travel and
+purchase (opt-in)") reuses the same `click_travel` and adds a self-scheduled
+travel plus an optional single click at Faustus. It is the app's only
+documented exception to the flow above.
+
 ## Userscript install endpoint
 
 The websocket port also answers two plain-HTTP GETs (`server.process_http`,
@@ -718,6 +723,50 @@ listing can still be judged after its alert has gone.
   the user's own Refresh click makes. The hotkey never re-travels: it only
   ever takes live alerts.
 
+## Automatic travel and purchase (opt-in)
+
+`config.auto_travel` (`AutoTravelConfig`) is the one deliberate exception to
+the default one-input-one-action posture. It is off by default and confined
+to its own config section; with it off, the app behaves exactly as before.
+
+Flow (`App._schedule_auto` → `_auto_travel_after` → `_travel(auto=True)`):
+
+1. A newly inserted alert is checked before anything else can consume it.
+   It must be a live `alert` (not muted, not below threshold/blocked) and
+   match either rule: its tier is in `AutoTravelConfig.tiers`, or
+   `net_div >= min_ev` (when `min_ev > 0`). Non-Valdo hits have no EV and
+   are not a tier, so they require `include_generic: true`.
+2. The game must be detected running, and at most one completed travel per
+   `cooldown_s`. A short `delay_s` lets another alert preempt the queued one:
+   priority is (tier, EV per 100 difficulty), and the better candidate
+   cancels the pending task.
+3. On firing, the listing is consumed exactly as a hotkey press consumes it
+   (`AlertStore.consume`), the overlay is pushed, and `_travel(auto=True)`
+   sends one `click_travel` over the exact tab connection. There is no
+   retry: a failure returns the app to normal alerting. The travel also
+   focuses PoE exactly as the hotkey path does.
+4. With `buy`, an automatic travel arms `PendingPurchase` (listing, seller,
+   stash cell, deadline of `PURCHASE_ARM_S` = 20s). `AreaEntered` from
+   `clientlog` schedules the click only when the area id contains
+   "Hideout" (all player hideouts do, e.g. `HideoutTemplarLab`), then waits
+   `buy_delay_s` for the loading screen and clicks the cell's centre once.
+   The coordinates come from `shopgrid.cell_box` in the game's physical
+   pixels, mapped through `GameRect.to_tk` into the process's screen
+   coordinates (`auto.cell_click_screen`). A failed travel
+   (`item_no_longer_available`, `row_gone`) cancels the armed purchase.
+5. Every step logs a structured event (`auto_travel_scheduled`,
+   `auto_travel`, `auto_buy_armed`, `auto_buy_scheduled`, `auto_buy`,
+   `auto_buy_skipped`, `auto_travel_skipped`), and the overlay's status line
+   shows one `AutoAction` line per step. The panel (Alerts → Auto travel &
+   buy) edits the config live and persists it under `auto_travel` in
+   `scoring_overrides.yaml`.
+
+Deliberate limits: one click per matching alert, no retry, no purchase
+confirmation, no re-travel, and no click while PoE is not running or not
+focused. The auto-buy path needs the client log and the calibrated shop
+grid; without either, the travel still happens and the purchase is skipped
+with a logged reason.
+
 ## Hotkey and focus path
 
 - `keyboard` registers one global hotkey (default in `config.yaml`). The
@@ -830,7 +879,9 @@ After a travel lands, the item's cell (`listing.stash {name, x, y}`) is
 outlined over the game while the seller's hideout loads, so it can be
 clicked in Faustus' Merchant window at once. Draw-only: the marker never
 clicks, sends input or reads the game's memory, so the one-press-one-action
-rule is untouched.
+rule is untouched. The opt-in automatic purchase (see "Automatic travel and
+purchase") reuses the same grid geometry, but it is a separate path and
+only runs with `auto_travel.buy` on.
 
 - **Which items**: the marker belongs to one seller, since their hideout
   is where the travel goes. `spots[0]` is the item traveled to; the

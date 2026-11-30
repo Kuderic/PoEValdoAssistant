@@ -43,7 +43,7 @@ def search_box(ov) -> tk.Entry:
 def test_settings_open_on_the_alerts_tab_and_switch(root):
     ov = Overlay(root, Bus(), make_config())
     ov._open_tuning()
-    assert shown(ov) == ["When to alert", "Alert tiers", "Jackpots"]
+    assert shown(ov) == ["When to alert", "Alert tiers", "Auto travel & buy", "Jackpots"]
     ov._settings_select("Map scoring")
     # (the test config has no risks or pairings, so just the difficulty cards)
     assert shown(ov) == ["Base difficulty", "Difficulty multipliers"]
@@ -69,7 +69,7 @@ def test_search_looks_through_every_tab(root):
     assert card["title_label"].cget("text") == "Hotkey & sound   ·   General"
     # clearing it goes back to the tab that was open
     search_box(ov).delete(0, "end")
-    assert shown(ov) == ["When to alert", "Alert tiers", "Jackpots"]
+    assert shown(ov) == ["When to alert", "Alert tiers", "Auto travel & buy", "Jackpots"]
 
 
 def test_a_search_with_no_match_says_so(root):
@@ -150,3 +150,46 @@ def test_the_super_mega_bars_are_in_the_panel_and_save(root, tmp_path):
     ov._apply_settings_now()
     assert load_extra_overrides(path)["mega_jackpot_min_net"] == 90.0
     assert bars[-1][4:] == (90.0, 20.0)  # handed to the alert store too
+
+
+# ------------------------------------------------ opt-in auto travel / buy
+
+
+def test_the_auto_travel_card_is_off_by_default_and_saves_its_edits(root, tmp_path):
+    from sniper.config import AutoTravelConfig
+
+    path = tmp_path / "scoring_overrides.yaml"
+    changes: list[AutoTravelConfig] = []
+    ov = Overlay(
+        root,
+        Bus(),
+        make_config(),
+        overrides_path=path,
+        on_auto_change=changes.append,
+    )
+    ov._open_tuning()
+    card = next(s for s in ov._settings_sections if s["name"] == "Auto travel & buy")
+    (auto_btn, toggle_auto) = ov._auto_toggle
+    assert auto_btn.cget("text") == "☐ Off"  # off by default
+
+    toggle_auto()
+    ov._apply_settings_now()
+    saved = load_extra_overrides(path)["auto_travel"]
+    assert saved["enabled"] is True
+    assert saved["tiers"] == ["jackpot", "super", "mega"]
+    assert changes[-1].enabled is True
+
+    (_label, ev_box) = next(w for t, w in card["rows"] if t.startswith("auto travel at ev"))
+    ev_box.delete(0, "end")
+    ev_box.insert(0, "42")
+    (_buy_btn, toggle_buy) = ov._auto_buy_toggle
+    toggle_buy()
+    (_tier_btns, toggle_tier) = ov._auto_tier_toggles
+    toggle_tier("normal")  # tick Normal on top of the default three
+    ov._apply_settings_now()
+    saved = load_extra_overrides(path)["auto_travel"]
+    assert saved["min_ev"] == 42.0
+    assert saved["buy"] is True
+    assert saved["tiers"] == ["normal", "jackpot", "super", "mega"]
+    assert changes[-1].min_ev == 42.0
+    assert changes[-1].buy is True

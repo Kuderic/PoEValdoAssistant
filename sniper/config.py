@@ -134,6 +134,7 @@ def save_scoring_overrides(
     popup_key: str | None = None,
     muted_tiers: tuple[str, ...] | None = None,
     always_on_top: bool | None = None,
+    auto_travel: dict | None = None,
 ) -> None:
     """Persist tuning-panel values (numbers, hotkey combo, alert volume;
     match patterns stay in config.yaml)."""
@@ -186,6 +187,8 @@ def save_scoring_overrides(
         data["muted_tiers"] = list(muted_tiers)
     if always_on_top is not None:
         data["always_on_top"] = always_on_top
+    if auto_travel is not None:
+        data["auto_travel"] = auto_travel
     path.write_text(yaml.safe_dump(data, allow_unicode=True, sort_keys=False), encoding="utf-8")
 
 
@@ -209,6 +212,7 @@ def load_extra_overrides(path: Path) -> dict:
         "popup_key",
         "muted_tiers",
         "always_on_top",
+        "auto_travel",
         *JACKPOT_KEYS,
     )
     return {k: raw[k] for k in keys if raw.get(k) is not None}
@@ -466,6 +470,114 @@ class ShopOverlayConfig:
 
 
 @dataclass(frozen=True)
+class AutoTravelConfig:
+    """Opt-in automatic travel (and purchase) on matching alerts.
+
+    The app's default posture is still one user input = one server action.
+    With this switched on, a listing that is an alert and matches either a
+    tier in `tiers` or reaches `min_ev` EV is travelled to without a hotkey
+    press, and (with `buy`) the item's cell is clicked in Faustus' shop once
+    the hideout loads. Off by default, and deliberately confined to this
+    one config section.
+    """
+
+    enabled: bool = False
+    # Alert tiers that auto-travel: normal, jackpot, super, mega
+    # (config.ALERT_TIERS). Empty = no tier rule.
+    tiers: tuple[str, ...] = ("jackpot", "super", "mega")
+    # EV in divines. 0 = no EV rule; otherwise an alert at or above it
+    # auto-travels even when its tier is not in `tiers`.
+    min_ev: float = 0.0
+    # Non-Valdo live-search hits have no EV and are not a tier. They only
+    # auto-travel when this is true (every one of them, since the user's
+    # search is the filter).
+    include_generic: bool = False
+    # Safety brake: at most one automatic travel per this many seconds.
+    cooldown_s: float = 8.0
+    # Wait this long after detection before clicking Travel. A short pause
+    # lets the alert settle (and gives a better alert the chance to preempt
+    # it); 0 is allowed.
+    delay_s: float = 0.5
+    # Also buy at Faustus: click the item's cell in the Merchant window,
+    # using the shop marker's calibrated grid. One click, once, no retry.
+    buy: bool = False
+    # Wait after the hideout load starts (the loading screen takes ~1s)
+    # before clicking the cell.
+    buy_delay_s: float = 3.0
+
+
+def auto_travel_to_mapping(cfg: AutoTravelConfig) -> dict:
+    """YAML-friendly form (also what scoring_overrides.yaml stores)."""
+    return {
+        "enabled": cfg.enabled,
+        "tiers": list(cfg.tiers),
+        "min_ev": cfg.min_ev,
+        "include_generic": cfg.include_generic,
+        "cooldown_s": cfg.cooldown_s,
+        "delay_s": cfg.delay_s,
+        "buy": cfg.buy,
+        "buy_delay_s": cfg.buy_delay_s,
+    }
+
+
+def auto_travel_from_mapping(raw, base: AutoTravelConfig | None = None) -> AutoTravelConfig:
+    """Build an AutoTravelConfig from config.yaml / scoring_overrides.yaml.
+
+    Missing keys keep `base` (or the shipped defaults). Raises ConfigError
+    with a section-prefixed message when a value is unusable.
+    """
+    base = base or AutoTravelConfig()
+    if not isinstance(raw, dict):
+        raise ConfigError("auto_travel must be a mapping of settings")
+    allowed = {f.name for f in fields(AutoTravelConfig)}
+    unknown = set(raw) - allowed
+    if unknown:
+        raise ConfigError(
+            f"config section 'auto_travel' has unknown key(s) {sorted(unknown)}; "
+            f"allowed: {sorted(allowed)}"
+        )
+
+    def flag(key: str, current: bool) -> bool:
+        value = raw.get(key, current)
+        if not isinstance(value, bool):
+            raise ConfigError(f"auto_travel.{key} must be true or false")
+        return value
+
+    try:
+        tiers = raw.get("tiers", base.tiers)
+        if isinstance(tiers, str):
+            tiers = [tiers]
+        if not isinstance(tiers, (list, tuple)):
+            raise ConfigError("auto_travel.tiers must be a list of alert tiers")
+        bad = [t for t in tiers if t not in ALERT_TIERS]
+        if bad:
+            raise ConfigError(
+                f"auto_travel.tiers must be names from {list(ALERT_TIERS)}, got {bad!r}"
+            )
+        cfg = AutoTravelConfig(
+            enabled=flag("enabled", base.enabled),
+            tiers=tuple(t for t in ALERT_TIERS if t in tiers),
+            min_ev=float(raw.get("min_ev", base.min_ev)),
+            include_generic=flag("include_generic", base.include_generic),
+            cooldown_s=float(raw.get("cooldown_s", base.cooldown_s)),
+            delay_s=float(raw.get("delay_s", base.delay_s)),
+            buy=flag("buy", base.buy),
+            buy_delay_s=float(raw.get("buy_delay_s", base.buy_delay_s)),
+        )
+    except (TypeError, ValueError) as e:
+        raise ConfigError(f"config section 'auto_travel' is invalid: {e}") from None
+    if cfg.min_ev < 0:
+        raise ConfigError("auto_travel.min_ev must be >= 0")
+    if cfg.cooldown_s < 0:
+        raise ConfigError("auto_travel.cooldown_s must be >= 0")
+    if not 0.0 <= cfg.delay_s <= 30.0:
+        raise ConfigError("auto_travel.delay_s must be between 0 and 30 seconds")
+    if not 0.0 <= cfg.buy_delay_s <= 30.0:
+        raise ConfigError("auto_travel.buy_delay_s must be between 0 and 30 seconds")
+    return cfg
+
+
+@dataclass(frozen=True)
 class LoggingConfig:
     level: str = "INFO"
     dir: str = "logs"
@@ -508,6 +620,8 @@ class Config:
     shop_overlay: ShopOverlayConfig = field(default_factory=ShopOverlayConfig)
     popup: PopupConfig = field(default_factory=PopupConfig)
     window: WindowConfig = field(default_factory=WindowConfig)
+    # opt-in automation (off by default); see AutoTravelConfig
+    auto_travel: AutoTravelConfig = field(default_factory=AutoTravelConfig)
     # folder for per-user state: scoring_overrides.yaml, price_cache.json
     state_dir: Path = field(default_factory=Path)
 
@@ -859,6 +973,10 @@ def load_config(
             alerts, muted_tiers=tuple(t for t in ALERT_TIERS if t in extra["muted_tiers"])
         )
 
+    auto_travel = auto_travel_from_mapping(section("auto_travel"), AutoTravelConfig())
+    if isinstance(extra.get("auto_travel"), dict):
+        auto_travel = auto_travel_from_mapping(extra["auto_travel"], auto_travel)
+
     updates = build(UpdatesConfig, "updates")
     if updates.check_interval_hours < 0.1:
         raise ConfigError("updates.check_interval_hours must be at least 0.1 (6 minutes)")
@@ -889,6 +1007,7 @@ def load_config(
         shop_overlay=shop,
         popup=popup,
         window=window,
+        auto_travel=auto_travel,
         state_dir=state,
     )
 

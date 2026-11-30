@@ -110,6 +110,39 @@ popup:
   # reaches the game. Empty = no key (use the window's minimize button).
   dismiss_key: esc
 
+# OPT-IN AUTOMATION - OFF BY DEFAULT. Everything else in this app follows
+# "one user input = one server action": the Travel click fires only on your
+# hotkey press or an overlay click. Turn `enabled` on and the app also travels
+# BY ITSELF when an alert matches the EV bar or one of the ticked tiers, and
+# (with `buy`) clicks the item's cell once in Faustus' Merchant window after
+# the hideout loads. That is automated interaction with the game; only enable
+# it if you understand and accept the risk. The panel (Alerts tab) edits all
+# of this live and saves it to scoring_overrides.yaml.
+auto_travel:
+  enabled: false
+  # An alert auto-travels when EITHER rule matches:
+  # - its tier is in this list (normal, jackpot, super, mega), or
+  # - its EV is at least min_ev (0 = the EV rule is off).
+  # Ticking no tier and leaving min_ev at 0 means nothing auto-travels.
+  tiers: [jackpot, super, mega]
+  min_ev: 0
+  # Non-Valdo live-search hits have no EV and no tier; they only auto-travel
+  # when this is on (every hit, since your search is the filter).
+  include_generic: false
+  # Safety brake: at most one automatic travel per this many seconds.
+  cooldown_s: 8
+  # Wait this long after detection before clicking Travel. A better alert
+  # arriving inside the delay replaces this one.
+  delay_s: 0.5
+  # Also buy: click the item's cell in Faustus' Merchant window. Uses the
+  # shop marker's calibrated grid and needs PoE's client log (LatestClient.txt)
+  # to know the hideout has loaded. One click, once; it never confirms or
+  # retries a purchase.
+  buy: false
+  # Wait after the hideout load starts before clicking (the loading screen is
+  # about a second).
+  buy_delay_s: 3
+
 ninja:
   enabled: true
   refresh_minutes: 10
