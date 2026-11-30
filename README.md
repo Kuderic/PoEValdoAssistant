@@ -177,6 +177,10 @@ clears it. Difficulty rules are listed alphabetically.
 
 You need Windows, Chrome and Path of Exile. About five minutes:
 
+For a ready-made Windows installer or portable zip from this fork, see
+[SETUP.md](SETUP.md) and the
+[latest Windows build](https://github.com/andrewli8/PoEValdoAssistant/releases/tag/build-latest).
+
 1. **Download `ValdoSniper.exe`** from the
    [latest release](https://github.com/Kuderic/PoEValdoAssistant/releases/latest).
    Nothing else to install: no Python, no setup.

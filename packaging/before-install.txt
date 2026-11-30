@@ -1,0 +1,20 @@
+Valdo Sniper - before you install
+
+You need:
+  - Windows 10 or 11
+  - Google Chrome (installed normally)
+  - Path of Exile
+
+After installing, Valdo Sniper opens. Click "Install the browser script",
+then install Tampermonkey and turn on "Allow User Scripts" in
+chrome://extensions -> Tampermonkey -> Details. Install the script, then
+click "Open the High profit live searches" and log in to the trade site.
+
+Run Path of Exile in windowed or borderless fullscreen mode, not exclusive
+fullscreen, so the overlay and shop marker can draw over the game.
+
+One hotkey press makes one Travel click on the trade site. The opt-in
+auto_travel setting can travel and click the item at Faustus without a press;
+it is off by default, and enabling it is your responsibility.
+
+Full setup: see SETUP.md on the release page or in the Start menu.
