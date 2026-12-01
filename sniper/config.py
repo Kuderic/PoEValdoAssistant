@@ -134,6 +134,7 @@ def save_scoring_overrides(
     popup_key: str | None = None,
     muted_tiers: tuple[str, ...] | None = None,
     always_on_top: bool | None = None,
+    fast_chrome: bool | None = None,
     auto_travel: dict | None = None,
 ) -> None:
     """Persist tuning-panel values (numbers, hotkey combo, alert volume;
@@ -187,6 +188,8 @@ def save_scoring_overrides(
         data["muted_tiers"] = list(muted_tiers)
     if always_on_top is not None:
         data["always_on_top"] = always_on_top
+    if fast_chrome is not None:
+        data["fast_chrome"] = fast_chrome
     if auto_travel is not None:
         data["auto_travel"] = auto_travel
     path.write_text(yaml.safe_dump(data, allow_unicode=True, sort_keys=False), encoding="utf-8")
@@ -212,6 +215,7 @@ def load_extra_overrides(path: Path) -> dict:
         "popup_key",
         "muted_tiers",
         "always_on_top",
+        "fast_chrome",
         "auto_travel",
         *JACKPOT_KEYS,
     )
@@ -320,6 +324,15 @@ class WindowConfig:
     # False: an ordinary window that goes behind whatever is clicked; an
     # alert or the hotkey still brings it forward once.
     always_on_top: bool = True
+
+
+@dataclass(frozen=True)
+class BrowserConfig:
+    # Open links and live searches in a dedicated Chrome profile launched
+    # with the anti-throttling flags (sniper.browser.SNIPER_FLAGS), so
+    # hidden live-search tabs keep fetching at full speed. Off by default:
+    # the separate profile needs Tampermonkey and the trade login once.
+    fast_chrome: bool = False
 
 
 @dataclass(frozen=True)
@@ -606,7 +619,7 @@ class UpdatesConfig:
     only says a newer version exists."""
 
     enabled: bool = True
-    repo: str = "Kuderic/PoEValdoAssistant"
+    repo: str = "andrewli8/PoEValdoAssistant"
     # 15 min: a release used to sit unnoticed for up to an hour. Still far
     # inside GitHub's 60/hour anonymous limit, and an unchanged answer is a
     # tiny ETag 304.
@@ -635,6 +648,7 @@ class Config:
     shop_overlay: ShopOverlayConfig = field(default_factory=ShopOverlayConfig)
     popup: PopupConfig = field(default_factory=PopupConfig)
     window: WindowConfig = field(default_factory=WindowConfig)
+    browser: BrowserConfig = field(default_factory=BrowserConfig)
     # opt-in automation (off by default); see AutoTravelConfig
     auto_travel: AutoTravelConfig = field(default_factory=AutoTravelConfig)
     # folder for per-user state: scoring_overrides.yaml, price_cache.json
@@ -785,6 +799,10 @@ def load_config(
     window = build(WindowConfig, "window")
     if not isinstance(window.always_on_top, bool):
         raise ConfigError("window.always_on_top must be true or false")
+
+    browser_cfg = build(BrowserConfig, "browser")
+    if not isinstance(browser_cfg.fast_chrome, bool):
+        raise ConfigError("browser.fast_chrome must be true or false")
 
     rules = []
     for i, entry in enumerate(raw.get("mod_warnings") or []):
@@ -980,6 +998,8 @@ def load_config(
         popup = replace(popup, dismiss_key=str(extra["popup_key"]).strip())
     if "always_on_top" in extra:
         window = replace(window, always_on_top=extra["always_on_top"] is True)
+    if "fast_chrome" in extra:
+        browser_cfg = replace(browser_cfg, fast_chrome=extra["fast_chrome"] is True)
     for key in JACKPOT_KEYS:
         if key in extra and not _retired(float(extra[key]), key, RETIRED_JACKPOT_BARS):
             alerts = replace(alerts, **{key: max(0.0, float(extra[key]))})
@@ -1022,6 +1042,7 @@ def load_config(
         shop_overlay=shop,
         popup=popup,
         window=window,
+        browser=browser_cfg,
         auto_travel=auto_travel,
         state_dir=state,
     )

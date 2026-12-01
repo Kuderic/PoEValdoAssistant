@@ -43,6 +43,22 @@ def test_falls_back_when_chrome_fails_to_launch(monkeypatch):
     assert defaulted == ["https://example.invalid"]
 
 
+def test_fast_chrome_uses_the_dedicated_profile_and_flags(monkeypatch, tmp_path):
+    chrome = tmp_path / "chrome.exe"
+    chrome.write_bytes(b"")
+    launched = []
+    monkeypatch.setattr(browser, "chrome_path", lambda: str(chrome))
+    monkeypatch.setattr(subprocess, "Popen", lambda args, **kw: launched.append(args))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+
+    assert browser.open_url("https://example.invalid/live", dedicated=True) == "chrome"
+    args = launched[0]
+    assert args[0] == str(chrome)
+    assert f"--user-data-dir={tmp_path / 'ValdoSniperChrome'}" in args
+    assert set(browser.SNIPER_FLAGS) <= set(args)
+    assert args[-1] == "https://example.invalid/live"
+
+
 def test_install_location_fallback(monkeypatch, tmp_path):
     """No App Paths registration: the usual per-user install is found."""
     import winreg

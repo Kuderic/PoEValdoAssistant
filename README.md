@@ -165,7 +165,7 @@ Ultimatum with less damage or delirium (25%) and Ultimatum with a fatal timer
 **The ⚙ panel is in four tabs**: *Alerts* (alert and jackpot bars, auto
 travel & buy), *Map scoring* (failure risks, deadly pairings, difficulty
 rules), *Searches* (live-search presets, reward price pins) and *General*
-(hotkey, sound, files). Every change applies and saves as you type. The **search box** at
+(hotkey, sound, fast Chrome, files). Every change applies and saves as you type. The **search box** at
 the top looks through all four tabs at once: type part of a mod or setting
 name (`ghost`, `jackpot`) to see just those rows, or a section name (`risk`,
 `pairing`) to see all of it; each result says which tab it lives on. Esc
@@ -182,7 +182,7 @@ For a ready-made Windows installer or portable zip from this fork, see
 [latest Windows build](https://github.com/andrewli8/PoEValdoAssistant/releases/tag/build-latest).
 
 1. **Download `ValdoSniper.exe`** from the
-   [latest release](https://github.com/Kuderic/PoEValdoAssistant/releases/latest).
+   [latest release](https://github.com/andrewli8/PoEValdoAssistant/releases/latest).
    Nothing else to install: no Python, no setup.
 2. **Put it anywhere you can write to**, `Downloads` included (just not
    `Program Files`: it updates itself in place). Your settings, price cache
@@ -280,7 +280,7 @@ For development, or if you'd rather not run an exe:
    [python.org](https://www.python.org/downloads/) (tick *"Add python.exe to
    PATH"*), or `winget install -e --id Python.Python.3.12`.
 2. Get this folder: *Code → Download ZIP*, or
-   `git clone https://github.com/Kuderic/PoEValdoAssistant.git`.
+   `git clone https://github.com/andrewli8/PoEValdoAssistant.git`.
 3. Double-click **`start.bat`**. The first run sets up a private Python
    environment (about 20 seconds); after that it starts instantly.
 
@@ -705,6 +705,8 @@ them when you know better than the market average, e.g. right after a patch.
 | `alerts.mega_jackpot_min_net` / `mega_jackpot_min_yield` / `mega_jackpot_sound` | Super mega jackpot bars (40 / 20), also in the ⚙ panel / its own .wav |
 | `trade_pricing.cache_max_age_minutes` | How stale a restored price may be (720) |
 | `updates.auto_download` / `enabled` | Download new releases in the background (on) / check for them at all (on) |
+| `updates.repo` | GitHub repository releases are checked against (`andrewli8/PoEValdoAssistant`) |
+| `browser.fast_chrome` | Open links/live searches in the dedicated anti-throttled Chrome profile (off; needs Tampermonkey + trade login there). Also in ⚙ Settings → General |
 
 ---
 
@@ -755,7 +757,10 @@ poe.ninja is still used for currency rates and to resolve `league: auto`.
 **Opening many tabs has a cost.** Every live search makes its own detail
 fetches against the same rate-limit budget the app uses for pricing. If your
 latency figures climb as you add tabs, that's the trade-off — close the
-searches you aren't actually racing for.
+searches you aren't actually racing for. **⚙ Settings → General → Fast
+Chrome** opens links and live searches in a dedicated Chrome profile with
+anti-throttling flags, so hidden tabs fetch at full speed; that profile needs
+Tampermonkey and the trade login once.
 
 ---
 

@@ -221,3 +221,15 @@ def test_turning_on_buy_enables_the_auto_travel_master(root, tmp_path):
     saved = load_extra_overrides(path)["auto_travel"]
     assert saved["enabled"] is True
     assert saved["buy"] is True
+
+
+def test_fast_chrome_toggle_saves_and_applies(root, tmp_path):
+    path = tmp_path / "scoring_overrides.yaml"
+    ov = Overlay(root, Bus(), make_config(), overrides_path=path)
+    ov._open_tuning()
+    (btn, toggle) = ov._fast_toggle
+    assert btn.cget("text") == "☐ Off"  # opt-in
+    toggle()
+    ov._apply_settings_now()
+    assert ov._fast_chrome is True
+    assert load_extra_overrides(path)["fast_chrome"] is True

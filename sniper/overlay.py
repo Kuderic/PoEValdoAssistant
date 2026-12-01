@@ -900,6 +900,8 @@ class Overlay:
         self._raise_on_hotkey = config.hotkey.raise_overlay
         # off: an ordinary window the game (or anything clicked) covers
         self._always_on_top = config.window.always_on_top
+        # true: links/live searches open in the dedicated fast-Chrome profile
+        self._fast_chrome = config.browser.fast_chrome
         # Alert pop-up (config.popup): an alert arriving while this window is
         # minimized brings it back without focus, cropped to its alert card
         # and see-through. The teleport hotkey (or a travel, or a click on
@@ -3091,7 +3093,11 @@ class Overlay:
     def _open_link(self, url: str) -> None:
         """In Chrome, where the live searches and Tampermonkey are - never
         just the Windows default browser (see sniper/browser.py)."""
-        event("open_link", url=url, browser=browser.open_url(url))
+        event(
+            "open_link",
+            url=url,
+            browser=browser.open_url(url, dedicated=self._fast_chrome),
+        )
 
     # -------------------------------------------------------- search presets
 
@@ -3500,7 +3506,7 @@ class Overlay:
         Alerts       when to alert, jackpot bars, auto travel & buy
         Map scoring  failure risks, deadly pairings, difficulty rules
         Searches     live-search presets, reward price pins
-        General      hotkey & sound, alert pop-up, shop marker, files
+        General      hotkey & sound, fast Chrome, alert pop-up, shop marker, files
 
         The search box looks through every tab at once: matching rows show
         in their cards, each card titled with the tab it lives on. Every
@@ -4172,6 +4178,39 @@ class Overlay:
                 [top_name, top_btn],
             )
         )
+        # Dedicated Chrome profile with anti-throttling flags: the biggest
+        # controllable part of a hidden live-search tab's delay.
+        fast_state = [self._fast_chrome]
+        card, r = next_row()
+        fast_hint = (
+            "Open links and live searches in a dedicated Chrome profile\n"
+            "launched with anti-throttling flags. Hidden trade tabs then fetch\n"
+            "at full speed, which lowers the push-to-fetch part of the\n"
+            "latency. The separate profile needs Tampermonkey and the trade\n"
+            "login set up once; it opens the next time a link is clicked."
+        )
+        fast_name = row_label(card, r, "Fast Chrome (separate profile)", fast_hint)
+        fast_btn = tk.Label(card, bg=BOX, font=self._font("ui", 9), padx=8, cursor="hand2")
+
+        def show_fast() -> None:
+            on = fast_state[0]
+            fast_btn.config(text="☑ On" if on else "☐ Off", fg=GOOD if on else DIM)
+
+        def toggle_fast(_event=None) -> None:
+            fast_state[0] = not fast_state[0]
+            show_fast()
+            collect(save=True)
+
+        show_fast()
+        fast_btn.bind("<Button-1>", toggle_fast)
+        fast_btn.grid(row=r, column=1, columnspan=2, padx=(2, 12), pady=2, sticky="w")
+        self._fast_toggle = (fast_btn, toggle_fast)  # for tests
+        sections[-1]["rows"].append(
+            (
+                f"fast chrome {fast_hint} browser profile latency flags".casefold(),
+                [fast_name, fast_btn],
+            )
+        )
         vol_e = field("Alert volume (0 - 1)", _fmt(self._volume), search="sound")
         # three choices, picked by click: applies + saves at once and plays
         # the pick so it can be heard (a click on the current one replays it)
@@ -4668,6 +4707,7 @@ class Overlay:
             self._current_combo = new_combo
             self._raise_on_hotkey = raise_state[0]
             self._set_always_on_top(top_state[0])
+            self._fast_chrome = fast_state[0]
             self._set_popup(popup_state[0], new_opacity, new_popup_key)
             new_auto = replace(
                 self._auto,
@@ -4753,6 +4793,7 @@ class Overlay:
                     popup_opacity=new_opacity,
                     popup_key=new_popup_key,
                     always_on_top=top_state[0],
+                    fast_chrome=fast_state[0],
                     auto_travel=auto_travel_to_mapping(new_auto),
                 )
             # never claim a pinned price was saved: it lives for this session

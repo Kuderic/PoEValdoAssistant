@@ -32,6 +32,21 @@ zip, **Properties → Unblock**, unzip it anywhere writable, and double-click
 5. Run Path of Exile in **windowed** or **borderless fullscreen** mode, not
    exclusive fullscreen, so the overlay and shop marker can draw over it.
 
+## Faster live-search latency
+
+Chrome throttles hidden tabs, which is most of the delay between a live
+search's push and its detail fetch. **⚙ Settings → General → Fast Chrome**
+opens links and live searches in a dedicated Chrome profile launched with
+anti-throttling flags. The trade site then fetches details at full speed even
+when its tab is in the background.
+
+The separate profile is empty the first time: install Tampermonkey there, turn
+on **Allow User Scripts**, install the browser script, and log in to the trade
+site once. After that, open the live searches from the overlay as usual.
+
+The rest of the index latency is GGG's own index time and cannot be removed by
+the app.
+
 ## Automatic travel and purchase (opt-in)
 
 The app normally travels only when you press the hotkey or click an alert.
