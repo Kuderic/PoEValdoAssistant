@@ -506,6 +506,11 @@ class AutoTravelConfig:
     # before clicking the cell. Values below 1.5s are clamped to 1.5: the
     # area-load line arrives before the zone is usable.
     buy_delay_s: float = 3.0
+    # While buying, repeat the Ctrl+left click every this many seconds.
+    buy_click_interval_s: float = 0.5
+    # Keep clicking for this long after the first click, then type
+    # /hideout. 0 = one click and no return.
+    return_after_s: float = 8.0
 
 
 def auto_travel_to_mapping(cfg: AutoTravelConfig) -> dict:
@@ -519,6 +524,8 @@ def auto_travel_to_mapping(cfg: AutoTravelConfig) -> dict:
         "delay_s": cfg.delay_s,
         "buy": cfg.buy,
         "buy_delay_s": cfg.buy_delay_s,
+        "buy_click_interval_s": cfg.buy_click_interval_s,
+        "return_after_s": cfg.return_after_s,
     }
 
 
@@ -565,6 +572,8 @@ def auto_travel_from_mapping(raw, base: AutoTravelConfig | None = None) -> AutoT
             delay_s=float(raw.get("delay_s", base.delay_s)),
             buy=flag("buy", base.buy),
             buy_delay_s=float(raw.get("buy_delay_s", base.buy_delay_s)),
+            buy_click_interval_s=float(raw.get("buy_click_interval_s", base.buy_click_interval_s)),
+            return_after_s=float(raw.get("return_after_s", base.return_after_s)),
         )
     except (TypeError, ValueError) as e:
         raise ConfigError(f"config section 'auto_travel' is invalid: {e}") from None
@@ -576,6 +585,10 @@ def auto_travel_from_mapping(raw, base: AutoTravelConfig | None = None) -> AutoT
         raise ConfigError("auto_travel.delay_s must be between 0 and 30 seconds")
     if not 0.0 <= cfg.buy_delay_s <= 30.0:
         raise ConfigError("auto_travel.buy_delay_s must be between 0 and 30 seconds")
+    if not 0.1 <= cfg.buy_click_interval_s <= 5.0:
+        raise ConfigError("auto_travel.buy_click_interval_s must be between 0.1 and 5 seconds")
+    if not 0.0 <= cfg.return_after_s <= 60.0:
+        raise ConfigError("auto_travel.return_after_s must be between 0 and 60 seconds")
     return cfg
 
 

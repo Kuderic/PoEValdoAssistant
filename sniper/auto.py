@@ -33,8 +33,15 @@ PURCHASE_ARM_S = 20.0
 # A click before this long after the area-load line lands on the loading
 # screen, before Faustus' window can accept it. 0 is treated as this.
 BUY_MIN_DELAY_S = 1.5
-# Win32 input constants for a Ctrl+left click
+# Hard ceiling on repeated buy clicks, whatever interval/duration is set.
+MAX_AUTO_BUY_CLICKS = 200
+# The command typed after the buy window; /hideout returns to the player's
+# own hideout from a seller's (or from a map).
+HIDEOUT_COMMAND = "/hideout"
+# Win32 input constants for a Ctrl+left click and for typing the command
 VK_CONTROL = 0x11
+VK_SHIFT = 0x10
+VK_RETURN = 0x0D
 KEYEVENTF_KEYUP = 0x0002
 MOUSEEVENTF_LEFTDOWN = 0x0002
 MOUSEEVENTF_LEFTUP = 0x0004
@@ -132,3 +139,48 @@ def click_screen(x: int, y: int, ctrl: bool = True) -> bool:
     finally:
         if ctrl_down:
             user32.keybd_event(VK_CONTROL, 0, KEYEVENTF_KEYUP, 0)
+
+
+def type_chat_command(command: str) -> bool:
+    """Open PoE's chat, type `command`, and press Enter. Windows only.
+
+    Used for `/hideout` after an automatic purchase. VkKeyScanW maps each
+    character through the active keyboard layout, so the same code works on
+    non-US layouts (shifted characters hold Shift for their keystroke).
+    """
+    if sys.platform != "win32" or not command:
+        return False
+    try:
+        user32 = ctypes.windll.user32
+
+        def tap(vk: int) -> None:
+            user32.keybd_event(vk, 0, 0, 0)
+            time.sleep(0.015)
+            user32.keybd_event(vk, 0, KEYEVENTF_KEYUP, 0)
+            time.sleep(0.015)
+
+        # a click interrupted mid-way could have left a modifier down
+        user32.keybd_event(VK_CONTROL, 0, KEYEVENTF_KEYUP, 0)
+        user32.keybd_event(VK_SHIFT, 0, KEYEVENTF_KEYUP, 0)
+        tap(VK_RETURN)  # open the chat box
+        time.sleep(0.08)
+        for ch in command:
+            if ch == " ":
+                vk, shift = 0x20, False
+            else:
+                scan = user32.VkKeyScanW(ord(ch))
+                if scan == -1:
+                    return False
+                vk = scan & 0xFF
+                shift = bool((scan >> 8) & 1)
+            if shift:
+                user32.keybd_event(VK_SHIFT, 0, 0, 0)
+                time.sleep(0.01)
+            tap(vk)
+            if shift:
+                user32.keybd_event(VK_SHIFT, 0, KEYEVENTF_KEYUP, 0)
+                time.sleep(0.01)
+        tap(VK_RETURN)  # send it
+        return True
+    except (AttributeError, OSError):
+        return False

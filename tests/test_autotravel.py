@@ -113,6 +113,9 @@ def test_bad_auto_travel_config_is_rejected(tmp_path):
     path.write_text("auto_travel:\n  min_ev: -5\n", encoding="utf-8")
     with pytest.raises(ConfigError, match="auto_travel"):
         load_config(path)
+    path.write_text("auto_travel:\n  buy_click_interval_s: 0.01\n", encoding="utf-8")
+    with pytest.raises(ConfigError, match="auto_travel"):
+        load_config(path)
 
 
 def test_saved_auto_travel_overrides_are_loaded(tmp_path):
@@ -126,11 +129,15 @@ def test_saved_auto_travel_overrides_are_loaded(tmp_path):
     assert saved["enabled"] is True
     assert saved["min_ev"] == 55.0
     assert saved["buy"] is True
+    assert saved["buy_click_interval_s"] == 0.5
+    assert saved["return_after_s"] == 8.0
 
     loaded = load_config(tmp_path / "missing.yaml", defaults="config.yaml", state_dir=tmp_path)
     assert loaded.auto_travel.enabled is True
     assert loaded.auto_travel.min_ev == 55.0
     assert loaded.auto_travel.buy is True
+    assert loaded.auto_travel.buy_click_interval_s == 0.5
+    assert loaded.auto_travel.return_after_s == 8.0
     assert loaded.auto_travel.tiers == ("jackpot", "super", "mega")
 
 
@@ -198,7 +205,9 @@ async def test_a_better_alert_preempts_one_still_queued(monkeypatch):
 
 async def test_auto_travel_arms_one_purchase_at_the_hideout(monkeypatch):
     clicked: list[tuple[int, int]] = []
-    app, _bus, _clicks = auto_app(monkeypatch, delay_s=0.0, buy=True, buy_delay_s=0.0)
+    app, _bus, _clicks = auto_app(
+        monkeypatch, delay_s=0.0, buy=True, buy_delay_s=0.0, return_after_s=0.0
+    )
     # the production minimum is 1.5s; shorten it so the test does not sleep
     monkeypatch.setattr("sniper.__main__.BUY_MIN_DELAY_S", 0.05)
     monkeypatch.setattr(
@@ -223,7 +232,9 @@ async def test_auto_travel_arms_one_purchase_at_the_hideout(monkeypatch):
 
 
 async def test_a_map_load_does_not_trigger_the_purchase(monkeypatch):
-    app, _bus, _clicks = auto_app(monkeypatch, delay_s=0.0, buy=True, buy_delay_s=0.0)
+    app, _bus, _clicks = auto_app(
+        monkeypatch, delay_s=0.0, buy=True, buy_delay_s=0.0, return_after_s=0.0
+    )
     feed(app, "jp", 40, stash={"name": "7", "x": 8, "y": 9})
     await asyncio.sleep(0.05)
     app.area_entered("MapWorldsStrand")
@@ -234,7 +245,9 @@ async def test_a_map_load_does_not_trigger_the_purchase(monkeypatch):
 async def test_a_failed_travel_cancels_the_armed_purchase(monkeypatch):
     from sniper.models import ClickResult
 
-    app, _bus, _clicks = auto_app(monkeypatch, delay_s=0.0, buy=True, buy_delay_s=0.0)
+    app, _bus, _clicks = auto_app(
+        monkeypatch, delay_s=0.0, buy=True, buy_delay_s=0.0, return_after_s=0.0
+    )
     feed(app, "jp", 40, stash={"name": "7", "x": 8, "y": 9})
     await asyncio.sleep(0.05)
     assert app._auto_purchase is not None
@@ -248,7 +261,9 @@ async def test_a_late_sold_result_cancels_the_scheduled_click(monkeypatch):
     from sniper.models import ClickResult
 
     clicked: list[tuple[int, int]] = []
-    app, _bus, _clicks = auto_app(monkeypatch, delay_s=0.0, buy=True, buy_delay_s=0.2)
+    app, _bus, _clicks = auto_app(
+        monkeypatch, delay_s=0.0, buy=True, buy_delay_s=0.2, return_after_s=0.0
+    )
     monkeypatch.setattr("sniper.__main__.BUY_MIN_DELAY_S", 0.2)
     monkeypatch.setattr(
         "sniper.__main__.game_client_rect",
@@ -265,3 +280,36 @@ async def test_a_late_sold_result_cancels_the_scheduled_click(monkeypatch):
     app._on_click_result(ClickResult(listing_id="jp", ok=False, reason="item_no_longer_available"))
     await asyncio.sleep(0.35)
     assert clicked == []  # the click was cancelled before it fired
+
+
+async def test_buy_spams_ctrl_clicks_then_types_hideout(monkeypatch):
+    clicked: list[tuple[int, int]] = []
+    commands: list[str] = []
+    app, _bus, _clicks = auto_app(
+        monkeypatch,
+        delay_s=0.0,
+        buy=True,
+        buy_delay_s=0.0,
+        buy_click_interval_s=0.1,
+        return_after_s=0.35,
+    )
+    monkeypatch.setattr("sniper.__main__.BUY_MIN_DELAY_S", 0.02)
+    monkeypatch.setattr(
+        "sniper.__main__.game_client_rect",
+        lambda title: GameRect(x=0, y=0, w=2048, h=1152, pw=2560, ph=1440),
+    )
+    monkeypatch.setattr(
+        "sniper.__main__.click_screen",
+        lambda x, y: clicked.append((x, y)) or True,
+    )
+    monkeypatch.setattr(
+        "sniper.__main__.type_chat_command",
+        lambda command: commands.append(command) or True,
+    )
+    feed(app, "jp", 40, stash={"name": "7", "x": 8, "y": 9})
+    await asyncio.sleep(0.05)
+    app.area_entered("HideoutTemplarLab")
+    await asyncio.sleep(0.8)
+    # clicks at 0, .1, .2 and .3 after the first one
+    assert len(clicked) >= 4
+    assert commands == ["/hideout"]

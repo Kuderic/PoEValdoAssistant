@@ -750,13 +750,18 @@ Flow (`App._schedule_auto` → `_auto_travel_after` → `_travel(auto=True)`):
    `clientlog` schedules the click only when the area id contains
    "Hideout" (all player hideouts do, e.g. `HideoutTemplarLab`), then waits
    at least `BUY_MIN_DELAY_S` (1.5s; `buy_delay_s` defaults to 3) for the
-   loading screen and **Ctrl+left-clicks** the cell's centre once. The
-   Ctrl modifier is what completes a Merchant's Tab purchase (the same as a
-   vendor buy); a plain click only opens the item. The coordinates come from
-   `shopgrid.cell_box` in the game's physical pixels, mapped through
-   `GameRect.to_tk` into the process's screen coordinates
+   loading screen and starts a **Ctrl+left-click loop** on the cell's
+   centre. The Ctrl modifier is what completes a Merchant's Tab purchase
+   (the same as a vendor buy); a plain click only opens the item. The loop
+   clicks at 0, `buy_click_interval_s` (0.5), 2×… until `return_after_s`
+   (8s) from the first click, capped at `MAX_AUTO_BUY_CLICKS` (200), then
+   focuses the game and types `/hideout` + Enter. `return_after_s: 0` means
+   one click and no return; disabling the feature mid-loop stops both. The
+   coordinates come from `shopgrid.cell_box` in the game's physical pixels,
+   mapped through `GameRect.to_tk` into the process's screen coordinates
    (`auto.cell_click_screen`). A failed travel
-   (`item_no_longer_available`, `row_gone`) cancels the armed purchase.
+   (`item_no_longer_available`, `row_gone`) cancels the armed purchase and
+   the running loop.
 5. Every step logs a structured event (`auto_travel_scheduled`,
    `auto_travel`, `auto_buy_armed`, `auto_buy_scheduled`, `auto_buy`,
    `auto_buy_skipped`, `auto_travel_skipped`), and the overlay's status line
@@ -764,12 +769,14 @@ Flow (`App._schedule_auto` → `_auto_travel_after` → `_travel(auto=True)`):
    buy) edits the config live and persists it under `auto_travel` in
    `scoring_overrides.yaml`.
 
-Deliberate limits: one Ctrl+left click per matching alert, no retry, no
-purchase confirmation, no re-travel, and no click while PoE is not running or
-not focused. A delay below 1.5s is clamped because the area-load line is
-written about a second before the zone is usable. The auto-buy path needs the
-client log and the calibrated shop grid; without either, the travel still
-happens and the purchase is skipped with a logged reason.
+Deliberate limits: the click loop is capped at 200 clicks, there is no
+retry after a failure, no purchase confirmation, and no click while PoE is
+not running or not focused (each click re-focuses first). A delay below 1.5s
+is clamped because the area-load line is written about a second before the
+zone is usable. The auto-buy path needs the client log and the calibrated
+shop grid; without either, the travel still happens and the purchase is
+skipped with a logged reason. `/hideout` is typed through `VkKeyScanW`, so
+the command respects the active keyboard layout.
 
 ## Hotkey and focus path
 

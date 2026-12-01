@@ -24,6 +24,8 @@ from sniper import __version__, logging_setup, paths, pricecache
 from sniper.alerts import AlertStore
 from sniper.auto import (
     BUY_MIN_DELAY_S,
+    HIDEOUT_COMMAND,
+    MAX_AUTO_BUY_CLICKS,
     PURCHASE_ARM_S,
     PendingPurchase,
     auto_priority,
@@ -31,6 +33,7 @@ from sniper.auto import (
     cell_click_screen,
     click_screen,
     is_hideout,
+    type_chat_command,
 )
 from sniper.bus import (
     AlertsChanged,
@@ -590,12 +593,16 @@ class App:
         self._auto_buy_task = asyncio.create_task(self._auto_buy_after(pending))
 
     async def _auto_buy_after(self, pending: PendingPurchase) -> None:
-        """Wait out the loading screen, then Ctrl+left-click the cell once.
+        """Wait out the loading screen, then Ctrl+left-click the cell on a
+        loop and finally type /hideout.
 
         The delay is measured from the `Generating level` log line, which is
         written about a second before the zone is usable. A click before
         BUY_MIN_DELAY_S therefore lands on the loading screen, so 0 (or any
         smaller value) is treated as that minimum; the shipped default is 3s.
+        `return_after_s` is counted from the FIRST click: the loop clicks at
+        0, interval, 2*interval, ... until that deadline, then types the
+        command. 0 means one click and no return.
         """
         try:
             delay = max(BUY_MIN_DELAY_S, self.auto.buy_delay_s)
@@ -612,25 +619,101 @@ class App:
             if not self.watcher.running.is_set():
                 event("auto_buy_skipped", listing_id=pending.listing_id, reason="poe_not_running")
                 return
-            ok, detail = await asyncio.get_running_loop().run_in_executor(
-                None, self._click_purchase, pending
-            )
+            loop = asyncio.get_running_loop()
+            point = await loop.run_in_executor(None, self._purchase_point, pending)
+            if isinstance(point, str):
+                event(
+                    "auto_buy",
+                    listing_id=pending.listing_id,
+                    key=pending.key,
+                    ok=False,
+                    clicks=0,
+                    detail=point,
+                )
+                self._auto_note(
+                    "error", f"Auto buy failed: {point}", pending.listing_id, pending.key
+                )
+                return
+            sx, sy = point
+            interval = max(0.1, self.auto.buy_click_interval_s)
+            keep_s = max(0.0, self.auto.return_after_s)
+            deadline = time.monotonic() + keep_s
+            clicks = 0
+            click_failed = ""
+            while True:
+                if not self.auto.enabled or not self.auto.buy:
+                    click_failed = "disabled"
+                    break
+                if not self.watcher.running.is_set():
+                    click_failed = "poe_not_running"
+                    break
+                if not await loop.run_in_executor(None, self._click_point, sx, sy):
+                    click_failed = "click_failed"
+                    break
+                clicks += 1
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                if clicks >= MAX_AUTO_BUY_CLICKS:
+                    event(
+                        "auto_buy_click_limit",
+                        listing_id=pending.listing_id,
+                        clicks=clicks,
+                    )
+                    break
+                await asyncio.sleep(min(interval, remaining))
             event(
                 "auto_buy",
                 listing_id=pending.listing_id,
                 key=pending.key,
                 stash=[pending.x, pending.y],
                 ctrl_click=True,
-                ok=ok,
-                detail=detail,
+                clicks=clicks,
+                interval_s=round(interval, 2),
+                return_after_s=round(keep_s, 2),
+                ok=clicks > 0,
+                detail=click_failed or f"clicked {sx},{sy}",
             )
-            if ok:
+            if clicks == 0:
                 self._auto_note(
-                    "buy", f"AUTO BUY · clicked {pending.key} at Faustus", pending.listing_id
+                    "error",
+                    f"Auto buy failed: {click_failed or 'no click'}",
+                    pending.listing_id,
+                    pending.key,
+                )
+                return
+            self._auto_note(
+                "buy",
+                f"AUTO BUY · {clicks} Ctrl+click(s) · {pending.key}",
+                pending.listing_id,
+                pending.key,
+            )
+            if keep_s <= 0:
+                return
+            if not self.auto.enabled or not self.auto.buy:
+                return  # switched off mid-spam: do not drive the game further
+            returned, detail = await loop.run_in_executor(None, self._return_to_hideout)
+            event(
+                "auto_return",
+                listing_id=pending.listing_id,
+                command=HIDEOUT_COMMAND,
+                ok=returned,
+                detail=detail,
+                clicks=clicks,
+            )
+            if returned:
+                self._auto_note(
+                    "return",
+                    f"Returned to hideout · {HIDEOUT_COMMAND}",
+                    pending.listing_id,
+                    pending.key,
                 )
             else:
                 self._auto_note(
-                    "error", f"Auto buy failed: {detail}", pending.listing_id, pending.key
+                    "error",
+                    f"Return to hideout failed: {detail}",
+                    pending.listing_id,
+                    pending.key,
                 )
         except asyncio.CancelledError:
             raise
@@ -642,23 +725,39 @@ class App:
                 self._auto_buy_id = None
                 self._auto_buy_task = None
 
-    def _click_purchase(self, pending: PendingPurchase) -> tuple[bool, str]:
-        """Executor side of an automatic purchase: focus the game, map the
-        item's stash cell to the screen, and Ctrl+left-click it once. The
-        shop grid is read from shop_overlay.yaml at click time so a
-        calibration made earlier in this session is already in force."""
+    def _purchase_point(self, pending: PendingPurchase) -> tuple[int, int] | str:
+        """Focus the game and map the item's cell to screen coordinates.
+
+        The shop grid is read from shop_overlay.yaml at click time so a
+        calibration made earlier in this session is already in force. A
+        string return is the failure reason.
+        """
         if not focus_poe_window(self.config.game.window_title):
-            return False, "focus_failed"
+            return "focus_failed"
         time.sleep(0.12)  # let the foreground switch settle
         rect = game_client_rect(self.config.game.window_title)
         if rect is None:
-            return False, "game_window_not_found"
+            return "game_window_not_found"
         saved = load_saved(self.config.state_dir / SHOP_OVERLAY_NAME)
         grid = saved.get("grid") or self.config.shop_overlay.grid or DEFAULT_GRID
-        sx, sy = cell_click_screen(rect, grid, pending.x, pending.y)
-        if not click_screen(sx, sy):
-            return False, "click_failed"
-        return True, f"clicked {sx},{sy}"
+        return cell_click_screen(rect, grid, pending.x, pending.y)
+
+    def _click_point(self, sx: int, sy: int) -> bool:
+        """One repeated Ctrl+left click; the game is re-focused first so the
+        click never lands in whatever window happened to be in front."""
+        if not focus_poe_window(self.config.game.window_title):
+            return False
+        time.sleep(0.03)
+        return click_screen(sx, sy)
+
+    def _return_to_hideout(self) -> tuple[bool, str]:
+        """Focus the game and type `/hideout`, then Enter."""
+        if not focus_poe_window(self.config.game.window_title):
+            return False, "focus_failed"
+        time.sleep(0.15)
+        if not type_chat_command(HIDEOUT_COMMAND):
+            return False, "type_failed"
+        return True, f"typed {HIDEOUT_COMMAND}"
 
     # ------------------------------------------------------------ travel path
 

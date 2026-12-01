@@ -186,13 +186,27 @@ def test_the_auto_travel_card_is_off_by_default_and_saves_its_edits(root, tmp_pa
     toggle_buy()
     (_tier_btns, toggle_tier) = ov._auto_tier_toggles
     toggle_tier("normal")  # tick Normal on top of the default three
+    (_label, interval_box) = next(
+        w for t, w in card["rows"] if t.startswith("auto buy click interval")
+    )
+    interval_box.delete(0, "end")
+    interval_box.insert(0, "0.3")
+    (_label, return_box) = next(
+        w for t, w in card["rows"] if t.startswith("return to hideout after")
+    )
+    return_box.delete(0, "end")
+    return_box.insert(0, "4")
     ov._apply_settings_now()
     saved = load_extra_overrides(path)["auto_travel"]
     assert saved["min_ev"] == 42.0
     assert saved["buy"] is True
+    assert saved["buy_click_interval_s"] == 0.3
+    assert saved["return_after_s"] == 4.0
     assert saved["tiers"] == ["normal", "jackpot", "super", "mega"]
     assert changes[-1].min_ev == 42.0
     assert changes[-1].buy is True
+    assert changes[-1].buy_click_interval_s == 0.3
+    assert changes[-1].return_after_s == 4.0
 
 
 def test_turning_on_buy_enables_the_auto_travel_master(root, tmp_path):

@@ -50,10 +50,12 @@ auto_travel:
 
 Auto-buy needs the shop grid calibrated (⚙ → General → Shop marker →
 **Calibrate…**) and PoE's client log to know the hideout has loaded. It
-Ctrl+left-clicks the item's cell once; `buy_delay_s` below 1.5 is treated as
-1.5 because the loading screen takes about a second. It does not confirm a
-second dialog and never retries. Automation like this is your responsibility —
-check the game's terms before enabling it.
+spams Ctrl+left-click on the item's cell every `buy_click_interval_s` (0.5s),
+keeps clicking for `return_after_s` (8s from the first click), then types
+`/hideout` to return. `buy_delay_s` below 1.5 is treated as 1.5 because the
+loading screen takes about a second. Set `return_after_s: 0` for one click and
+no return. Automation like this is your responsibility — check the game's
+terms before enabling it.
 
 ## Update and uninstall
 

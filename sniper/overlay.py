@@ -3894,10 +3894,10 @@ class Overlay:
         auto_buy_state = [self._auto.buy]
         card, r = next_row()
         auto_buy_hint = (
-            "After an automatic travel, Ctrl+left-click the item's cell once in\n"
-            "Faustus' Merchant window when the hideout loads. Uses the Shop\n"
-            "marker's calibrated grid and needs PoE's client log. One click,\n"
-            "once - it does not confirm or retry a purchase."
+            "After an automatic travel, Ctrl+left-click the item's cell in\n"
+            "Faustus' Merchant window. It repeats every interval for the\n"
+            "configured time, then types /hideout. Uses the Shop marker's\n"
+            "calibrated grid and needs PoE's client log."
         )
         auto_buy_name = row_label(card, r, "Buy at Faustus after auto travel", auto_buy_hint)
         auto_buy_btn = tk.Label(card, bg=BOX, font=self._font("ui", 9), padx=8, cursor="hand2")
@@ -3932,9 +3932,23 @@ class Overlay:
             "3 (the default) is safer.",
             search="auto buy delay purchase hideout loading",
         )
+        auto_buy_interval_e = field(
+            "Auto buy click interval (s)",
+            _fmt(self._auto.buy_click_interval_s),
+            hint="How often the Ctrl+left click repeats while buying.\n"
+            "0.5 = twice a second. Minimum 0.1.",
+            search="auto buy click interval spam repeat frequency",
+        )
+        auto_return_after_e = field(
+            "Return to hideout after (s)",
+            _fmt(self._auto.return_after_s),
+            hint="Counted from the FIRST click: keep clicking this long, then\n"
+            "type /hideout. 0 = one click and no return.",
+            search="auto return hideout /hideout seconds",
+        )
         caption(
-            "Opt-in automation: it can travel and Ctrl+click the game without\n"
-            "you. Both are off by default and stay constrained to this section."
+            "Opt-in automation: it can travel, spam Ctrl+click and type\n"
+            "/hideout in the game without you. All of it is off by default."
         )
         end_card()
 
@@ -4557,6 +4571,8 @@ class Overlay:
                 new_auto_min_ev = float(auto_min_ev_e.get())
                 new_auto_cooldown = float(auto_cooldown_e.get())
                 new_auto_buy_delay = float(auto_buy_delay_e.get())
+                new_auto_buy_interval = float(auto_buy_interval_e.get())
+                new_auto_return_after = float(auto_return_after_e.get())
                 # start from the pins already in force: a reward whose live
                 # search opened after this panel did has no row here, and
                 # must not be silently un-pinned by an unrelated edit
@@ -4615,6 +4631,12 @@ class Overlay:
             if not 0.0 <= new_auto_buy_delay <= 30.0:
                 note.config(text="Auto buy delay must be 0-30 seconds", fg=BAD)
                 return
+            if not 0.1 <= new_auto_buy_interval <= 5.0:
+                note.config(text="Auto buy click interval must be 0.1-5 seconds", fg=BAD)
+                return
+            if not 0.0 <= new_auto_return_after <= 60.0:
+                note.config(text="Return to hideout must be 0-60 seconds", fg=BAD)
+                return
             new_popup_key = popup_key_e.get().strip()
             if new_popup_key:
                 popup_trigger = trigger_key(new_popup_key)
@@ -4654,6 +4676,8 @@ class Overlay:
                 min_ev=new_auto_min_ev,
                 cooldown_s=new_auto_cooldown,
                 buy_delay_s=new_auto_buy_delay,
+                buy_click_interval_s=new_auto_buy_interval,
+                return_after_s=new_auto_return_after,
             )
             if new_auto != self._auto:
                 self._auto = new_auto
@@ -4768,6 +4792,8 @@ class Overlay:
             auto_min_ev_e,
             auto_cooldown_e,
             auto_buy_delay_e,
+            auto_buy_interval_e,
+            auto_return_after_e,
             *entries.values(),
             *pair_entries.values(),
             *risk_entries.values(),

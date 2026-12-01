@@ -136,13 +136,18 @@ auto_travel:
   delay_s: 0.5
   # Also buy: Ctrl+left-click the item's cell in Faustus' Merchant window.
   # Uses the shop marker's calibrated grid and needs PoE's client log
-  # (LatestClient.txt) to know the hideout has loaded. One click, once; it
-  # never confirms or retries a purchase.
+  # (LatestClient.txt) to know the hideout has loaded. The click repeats
+  # while it is buying; it never confirms or retries a purchase.
   buy: false
   # Wait after the hideout load starts before clicking (the loading screen is
   # about a second). Values below 1.5 are treated as 1.5: an earlier click
   # lands on the loading screen.
   buy_delay_s: 3
+  # While buying, repeat the Ctrl+left click every this many seconds.
+  buy_click_interval_s: 0.5
+  # Counted from the FIRST click: keep clicking for this long, then type
+  # /hideout to return to your own hideout. 0 = one click and no return.
+  return_after_s: 8
 
 ninja:
   enabled: true
