@@ -193,3 +193,17 @@ def test_the_auto_travel_card_is_off_by_default_and_saves_its_edits(root, tmp_pa
     assert saved["tiers"] == ["normal", "jackpot", "super", "mega"]
     assert changes[-1].min_ev == 42.0
     assert changes[-1].buy is True
+
+
+def test_turning_on_buy_enables_the_auto_travel_master(root, tmp_path):
+    """Buy is meaningless with auto travel off, and a user who enables it has
+    clearly asked for the automation."""
+    path = tmp_path / "scoring_overrides.yaml"
+    ov = Overlay(root, Bus(), make_config(), overrides_path=path)
+    ov._open_tuning()
+    (_btn, toggle_buy) = ov._auto_buy_toggle
+    toggle_buy()
+    ov._apply_settings_now()
+    saved = load_extra_overrides(path)["auto_travel"]
+    assert saved["enabled"] is True
+    assert saved["buy"] is True

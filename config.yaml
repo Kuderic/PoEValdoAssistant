@@ -134,13 +134,14 @@ auto_travel:
   # Wait this long after detection before clicking Travel. A better alert
   # arriving inside the delay replaces this one.
   delay_s: 0.5
-  # Also buy: click the item's cell in Faustus' Merchant window. Uses the
-  # shop marker's calibrated grid and needs PoE's client log (LatestClient.txt)
-  # to know the hideout has loaded. One click, once; it never confirms or
-  # retries a purchase.
+  # Also buy: Ctrl+left-click the item's cell in Faustus' Merchant window.
+  # Uses the shop marker's calibrated grid and needs PoE's client log
+  # (LatestClient.txt) to know the hideout has loaded. One click, once; it
+  # never confirms or retries a purchase.
   buy: false
   # Wait after the hideout load starts before clicking (the loading screen is
-  # about a second).
+  # about a second). Values below 1.5 are treated as 1.5: an earlier click
+  # lands on the loading screen.
   buy_delay_s: 3
 
 ninja:

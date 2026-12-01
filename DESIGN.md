@@ -749,10 +749,13 @@ Flow (`App._schedule_auto` → `_auto_travel_after` → `_travel(auto=True)`):
    stash cell, deadline of `PURCHASE_ARM_S` = 20s). `AreaEntered` from
    `clientlog` schedules the click only when the area id contains
    "Hideout" (all player hideouts do, e.g. `HideoutTemplarLab`), then waits
-   `buy_delay_s` for the loading screen and clicks the cell's centre once.
-   The coordinates come from `shopgrid.cell_box` in the game's physical
-   pixels, mapped through `GameRect.to_tk` into the process's screen
-   coordinates (`auto.cell_click_screen`). A failed travel
+   at least `BUY_MIN_DELAY_S` (1.5s; `buy_delay_s` defaults to 3) for the
+   loading screen and **Ctrl+left-clicks** the cell's centre once. The
+   Ctrl modifier is what completes a Merchant's Tab purchase (the same as a
+   vendor buy); a plain click only opens the item. The coordinates come from
+   `shopgrid.cell_box` in the game's physical pixels, mapped through
+   `GameRect.to_tk` into the process's screen coordinates
+   (`auto.cell_click_screen`). A failed travel
    (`item_no_longer_available`, `row_gone`) cancels the armed purchase.
 5. Every step logs a structured event (`auto_travel_scheduled`,
    `auto_travel`, `auto_buy_armed`, `auto_buy_scheduled`, `auto_buy`,
@@ -761,11 +764,12 @@ Flow (`App._schedule_auto` → `_auto_travel_after` → `_travel(auto=True)`):
    buy) edits the config live and persists it under `auto_travel` in
    `scoring_overrides.yaml`.
 
-Deliberate limits: one click per matching alert, no retry, no purchase
-confirmation, no re-travel, and no click while PoE is not running or not
-focused. The auto-buy path needs the client log and the calibrated shop
-grid; without either, the travel still happens and the purchase is skipped
-with a logged reason.
+Deliberate limits: one Ctrl+left click per matching alert, no retry, no
+purchase confirmation, no re-travel, and no click while PoE is not running or
+not focused. A delay below 1.5s is clamped because the area-load line is
+written about a second before the zone is usable. The auto-buy path needs the
+client log and the calibrated shop grid; without either, the travel still
+happens and the purchase is skipped with a logged reason.
 
 ## Hotkey and focus path
 

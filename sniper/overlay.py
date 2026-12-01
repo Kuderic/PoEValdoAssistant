@@ -3793,33 +3793,52 @@ class Overlay:
         auto_state = [self._auto.enabled]
         card, r = next_row()
         auto_hint = (
-            "Opt-in automation, off by default. When on, an alert that matches\n"
-            "the EV bar or a ticked tier below is travelled to WITHOUT a hotkey\n"
-            "press. This breaks the app's usual one-input-one-action rule; only\n"
-            "enable it if you understand and accept that."
+            "Opt-in automation, off by default. This is the master switch:\n"
+            "while it is off nothing travels by itself, even with tiers ticked.\n"
+            "Ticking a tier or turning Buy on below also turns it on."
         )
-        auto_name = row_label(card, r, "Auto travel", auto_hint)
+        auto_name = row_label(card, r, "Enable auto travel (master)", auto_hint)
         auto_btn = tk.Label(card, bg=BOX, font=self._font("ui", 9), padx=8, cursor="hand2")
 
         def show_auto_toggle() -> None:
             on = auto_state[0]
             auto_btn.config(text="☑ On" if on else "☐ Off", fg=GOOD if on else DIM)
+            auto_status.config(
+                text=(
+                    "ON: matching alerts travel without a key press."
+                    if on
+                    else "OFF: nothing travels by itself. Turn this on "
+                    "(or tick a tier / Buy below)."
+                ),
+                fg=GOOD if on else BAD,
+            )
 
         def toggle_auto(_event=None) -> None:
             auto_state[0] = not auto_state[0]
             show_auto_toggle()
             collect(save=True)
 
-        show_auto_toggle()
         auto_btn.bind("<Button-1>", toggle_auto)
         auto_btn.grid(row=r, column=1, columnspan=2, padx=(2, 12), pady=2, sticky="w")
         self._auto_toggle = (auto_btn, toggle_auto)  # for tests
         sections[-1]["rows"].append(
             (
-                f"auto travel {auto_hint} automation automatic".casefold(),
+                f"auto travel {auto_hint} automation automatic master switch".casefold(),
                 [auto_name, auto_btn],
             )
         )
+        card, r = next_row()
+        auto_status = tk.Label(
+            card,
+            text="",
+            bg=SURFACE,
+            font=self._font("ui", 8),
+            anchor="w",
+            justify="left",
+        )
+        auto_status.grid(row=r, column=0, columnspan=3, sticky="w", padx=12, pady=(0, 2))
+        sections[-1]["rows"].append(("auto travel status off on", [auto_status]))
+        show_auto_toggle()
         auto_tier_btns: dict[str, tk.Label] = {}
         auto_tiers_hint = (
             "Tiers that auto-travel even when the EV bar below is not met.\n"
@@ -3832,8 +3851,12 @@ class Overlay:
                 btn.config(text=("☑ " if on else "☐ ") + TIER_NAMES[tier], fg=GOOD if on else DIM)
 
         def toggle_auto_tier(tier: str) -> None:
-            tiers = set(self._auto.tiers) ^ {tier}
+            before = set(self._auto.tiers)
+            tiers = before ^ {tier}
             self._auto = replace(self._auto, tiers=tuple(t for t in ALERT_TIERS if t in tiers))
+            if tiers - before and not auto_state[0]:
+                auto_state[0] = True  # ticking a tier is a request to use it
+                show_auto_toggle()
             show_auto_tiers()
             collect(save=True)
 
@@ -3871,10 +3894,10 @@ class Overlay:
         auto_buy_state = [self._auto.buy]
         card, r = next_row()
         auto_buy_hint = (
-            "After an automatic travel, click the item's cell once in Faustus'\n"
-            "Merchant window when the hideout loads. Uses the Shop marker's\n"
-            "calibrated grid and needs PoE's client log. One click, once - it\n"
-            "does not confirm or retry a purchase."
+            "After an automatic travel, Ctrl+left-click the item's cell once in\n"
+            "Faustus' Merchant window when the hideout loads. Uses the Shop\n"
+            "marker's calibrated grid and needs PoE's client log. One click,\n"
+            "once - it does not confirm or retry a purchase."
         )
         auto_buy_name = row_label(card, r, "Buy at Faustus after auto travel", auto_buy_hint)
         auto_buy_btn = tk.Label(card, bg=BOX, font=self._font("ui", 9), padx=8, cursor="hand2")
@@ -3885,6 +3908,9 @@ class Overlay:
 
         def toggle_auto_buy(_event=None) -> None:
             auto_buy_state[0] = not auto_buy_state[0]
+            if auto_buy_state[0] and not auto_state[0]:
+                auto_state[0] = True  # buying implies travelling
+                show_auto_toggle()
             show_auto_buy_toggle()
             collect(save=True)
 
@@ -3902,12 +3928,13 @@ class Overlay:
             "Auto buy delay (s)",
             _fmt(self._auto.buy_delay_s),
             hint="Wait after the hideout starts loading before clicking its\n"
-            "cell. The loading screen is about a second.",
+            "cell. The loading screen is about a second; 0 is treated as 1.5.\n"
+            "3 (the default) is safer.",
             search="auto buy delay purchase hideout loading",
         )
         caption(
-            "Opt-in automation: it can travel and click the game without you.\n"
-            "Both are off by default and stay constrained to this section."
+            "Opt-in automation: it can travel and Ctrl+click the game without\n"
+            "you. Both are off by default and stay constrained to this section."
         )
         end_card()
 

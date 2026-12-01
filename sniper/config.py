@@ -498,11 +498,13 @@ class AutoTravelConfig:
     # lets the alert settle (and gives a better alert the chance to preempt
     # it); 0 is allowed.
     delay_s: float = 0.5
-    # Also buy at Faustus: click the item's cell in the Merchant window,
-    # using the shop marker's calibrated grid. One click, once, no retry.
+    # Also buy at Faustus: Ctrl+left-click the item's cell in the Merchant
+    # window, using the shop marker's calibrated grid. One click, once, no
+    # retry.
     buy: bool = False
     # Wait after the hideout load starts (the loading screen takes ~1s)
-    # before clicking the cell.
+    # before clicking the cell. Values below 1.5s are clamped to 1.5: the
+    # area-load line arrives before the zone is usable.
     buy_delay_s: float = 3.0
 
 

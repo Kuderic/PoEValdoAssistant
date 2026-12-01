@@ -444,16 +444,20 @@ auto_travel:
 - **Two rules, either one triggers**: the alert's tier is in `tiers`, or its
   EV is at least `min_ev`. Both are editable in **⚙ Settings → Alerts →
   Auto travel & buy**. `normal`, `jackpot`, `super` and `mega` are the tier
-  names. Nothing travels while `enabled` is off.
+  names. **Nothing travels while the master `enabled` switch is off** — the
+  card shows `ON`/`OFF` next to it. Ticking a tier or turning Buy on also
+  turns the master on.
 - **One at a time, with a brake.** `cooldown_s` allows at most one automatic
   travel per interval. A better alert (higher tier, then higher score)
   arriving during the short `delay_s` replaces the one still queued.
 - **Buying** waits for PoE's client log to report the seller's hideout, waits
-  `buy_delay_s` for the loading screen, then clicks the item's cell **once**
-  in Faustus' Merchant window. It uses the calibrated Shop marker grid
-  (⚙ → General → Shop marker), so calibrate it first, and run PoE in
-  windowed/borderless mode. It does not confirm a second dialog and never
-  retries: a sold item is simply reported as a failed travel.
+  `buy_delay_s` for the loading screen, then **Ctrl+left-clicks** the item's
+  cell **once** in Faustus' Merchant window. It uses the calibrated Shop
+  marker grid (⚙ → General → Shop marker), so calibrate it first, and run PoE
+  in windowed/borderless mode. `buy_delay_s` below 1.5 is treated as 1.5,
+  because the area-load line arrives about a second before the zone is usable.
+  It does not confirm a second dialog and never retries: a sold item is simply
+  reported as a failed travel.
 - **Non-Valdo live searches** have no EV and no tier, so they only auto-travel
   when `include_generic: true` (every hit).
 - **Saving:** the panel writes these values to `scoring_overrides.yaml`; they
@@ -684,7 +688,7 @@ them when you know better than the market average, e.g. right after a patch.
 | `shop_overlay.grid` / `.client_log` | The Merchant grid measured at some resolution (default: 2560×1440) / PoE's log path when it isn't found automatically |
 | `auto_travel.enabled` / `.tiers` / `.min_ev` | Opt-in automatic travel (off): category rule (normal/jackpot/super/mega) and/or EV bar in divines. Also in ⚙ Settings → Alerts |
 | `auto_travel.cooldown_s` / `.delay_s` | One automatic travel per cooldown (8s) / pause before its Travel click (0.5s) |
-| `auto_travel.buy` / `.buy_delay_s` | Click the item's cell at Faustus after the hideout loads (off) / how long to wait first (3s) |
+| `auto_travel.buy` / `.buy_delay_s` | Ctrl+left-click the item's cell at Faustus after the hideout loads (off) / how long to wait first (3s; below 1.5 is treated as 1.5) |
 | `auto_travel.include_generic` | Let non-Valdo live-search hits auto-travel too (off) |
 | `alerts.expiry_seconds` | How long an alert stays travel-able (16) |
 | `alerts.volume` | 0.0–1.0, also in the ⚙ panel |

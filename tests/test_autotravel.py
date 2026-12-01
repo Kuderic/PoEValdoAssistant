@@ -199,6 +199,8 @@ async def test_a_better_alert_preempts_one_still_queued(monkeypatch):
 async def test_auto_travel_arms_one_purchase_at_the_hideout(monkeypatch):
     clicked: list[tuple[int, int]] = []
     app, _bus, _clicks = auto_app(monkeypatch, delay_s=0.0, buy=True, buy_delay_s=0.0)
+    # the production minimum is 1.5s; shorten it so the test does not sleep
+    monkeypatch.setattr("sniper.__main__.BUY_MIN_DELAY_S", 0.05)
     monkeypatch.setattr(
         "sniper.__main__.game_client_rect",
         lambda title: GameRect(x=0, y=0, w=2048, h=1152, pw=2560, ph=1440),
@@ -247,6 +249,7 @@ async def test_a_late_sold_result_cancels_the_scheduled_click(monkeypatch):
 
     clicked: list[tuple[int, int]] = []
     app, _bus, _clicks = auto_app(monkeypatch, delay_s=0.0, buy=True, buy_delay_s=0.2)
+    monkeypatch.setattr("sniper.__main__.BUY_MIN_DELAY_S", 0.2)
     monkeypatch.setattr(
         "sniper.__main__.game_client_rect",
         lambda title: GameRect(x=0, y=0, w=2048, h=1152, pw=2560, ph=1440),

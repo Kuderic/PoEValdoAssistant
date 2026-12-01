@@ -30,6 +30,14 @@ TIER_RANK = {"normal": 0, "jackpot": 1, "super": 2, "mega": 3}
 # The first area load after the travel click is the seller's hideout (see
 # shopgrid.ARM_S); the purchase waits for it, no longer than this.
 PURCHASE_ARM_S = 20.0
+# A click before this long after the area-load line lands on the loading
+# screen, before Faustus' window can accept it. 0 is treated as this.
+BUY_MIN_DELAY_S = 1.5
+# Win32 input constants for a Ctrl+left click
+VK_CONTROL = 0x11
+KEYEVENTF_KEYUP = 0x0002
+MOUSEEVENTF_LEFTDOWN = 0x0002
+MOUSEEVENTF_LEFTUP = 0x0004
 
 
 def auto_travel_reason(
@@ -94,19 +102,33 @@ def cell_click_screen(rect: GameRect, grid: ShopGrid, x: int, y: int) -> tuple[i
     return round(sx), round(sy)
 
 
-def click_screen(x: int, y: int) -> bool:
-    """Move the pointer to (x, y) and left-click once. Windows only; False
-    when the input could not be sent (non-Windows, or a Win32 failure)."""
+def click_screen(x: int, y: int, ctrl: bool = True) -> bool:
+    """Move the pointer to (x, y) and click once, holding Ctrl by default.
+
+    Faustus' Merchant window buys on a Ctrl+left click (the same gesture a
+    vendor uses to buy straight to the inventory); a plain click opens the
+    item, it does not complete the purchase. Windows only; False when the
+    input could not be sent (non-Windows, or a Win32 failure). The Ctrl key
+    is always released, even if the click fails part-way.
+    """
     if sys.platform != "win32":
         return False
+    ctrl_down = False
+    user32 = ctypes.windll.user32
     try:
-        user32 = ctypes.windll.user32
         if not user32.SetCursorPos(int(x), int(y)):
             return False
         time.sleep(0.03)
-        user32.mouse_event(0x0002, 0, 0, 0, 0)  # MOUSEEVENTF_LEFTDOWN
+        if ctrl:
+            user32.keybd_event(VK_CONTROL, 0, 0, 0)
+            ctrl_down = True
+            time.sleep(0.02)
+        user32.mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
         time.sleep(0.02)
-        user32.mouse_event(0x0004, 0, 0, 0, 0)  # MOUSEEVENTF_LEFTUP
+        user32.mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
         return True
     except (AttributeError, OSError):
         return False
+    finally:
+        if ctrl_down:
+            user32.keybd_event(VK_CONTROL, 0, KEYEVENTF_KEYUP, 0)

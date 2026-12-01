@@ -23,6 +23,7 @@ from pathlib import Path
 from sniper import __version__, logging_setup, paths, pricecache
 from sniper.alerts import AlertStore
 from sniper.auto import (
+    BUY_MIN_DELAY_S,
     PURCHASE_ARM_S,
     PendingPurchase,
     auto_priority,
@@ -589,9 +590,22 @@ class App:
         self._auto_buy_task = asyncio.create_task(self._auto_buy_after(pending))
 
     async def _auto_buy_after(self, pending: PendingPurchase) -> None:
-        """Wait out the loading screen, then click the item's cell once."""
+        """Wait out the loading screen, then Ctrl+left-click the cell once.
+
+        The delay is measured from the `Generating level` log line, which is
+        written about a second before the zone is usable. A click before
+        BUY_MIN_DELAY_S therefore lands on the loading screen, so 0 (or any
+        smaller value) is treated as that minimum; the shipped default is 3s.
+        """
         try:
-            await asyncio.sleep(max(0.0, self.auto.buy_delay_s))
+            delay = max(BUY_MIN_DELAY_S, self.auto.buy_delay_s)
+            event(
+                "auto_buy_wait",
+                listing_id=pending.listing_id,
+                delay_s=round(delay, 2),
+                requested_s=round(self.auto.buy_delay_s, 2),
+            )
+            await asyncio.sleep(delay)
             if not self.auto.enabled or not self.auto.buy:
                 event("auto_buy_skipped", listing_id=pending.listing_id, reason="disabled")
                 return
@@ -606,6 +620,7 @@ class App:
                 listing_id=pending.listing_id,
                 key=pending.key,
                 stash=[pending.x, pending.y],
+                ctrl_click=True,
                 ok=ok,
                 detail=detail,
             )
@@ -629,9 +644,9 @@ class App:
 
     def _click_purchase(self, pending: PendingPurchase) -> tuple[bool, str]:
         """Executor side of an automatic purchase: focus the game, map the
-        item's stash cell to the screen, and click it once. The shop grid is
-        read from shop_overlay.yaml at click time so a calibration made
-        earlier in this session is already in force."""
+        item's stash cell to the screen, and Ctrl+left-click it once. The
+        shop grid is read from shop_overlay.yaml at click time so a
+        calibration made earlier in this session is already in force."""
         if not focus_poe_window(self.config.game.window_title):
             return False, "focus_failed"
         time.sleep(0.12)  # let the foreground switch settle
