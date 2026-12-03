@@ -447,6 +447,21 @@ fullscreen hides every overlay). The timing comes from PoE's own log
 (`logs/LatestClient.txt` in the game folder, found automatically); without
 it the marker goes up as soon as the travel lands.
 
+**Mods panel:** with the marker, the map you traveled to gets its alert card
+over the game, right of the Merchant window (in the gap before the
+inventory), from the loading screen on: tier, reward, price and currency
+(a currency mismatch is flagged in red), EV with the fail chance it
+counts, Score, difficulty, the warnings, deadly pairings and failure risks,
+then every mod with its scoring note. It's the app's alert card without
+the history, scaled to the game, so you can read the mods while the hideout
+loads. **Clicking the item's box in the shop (the purchase) takes the panel
+and every box down.** A click anywhere else leaves them up. Like the
+marker it only draws: clicks go through to the game and it never takes
+focus. Turn it off in **⚙ Settings → General → Shop marker → Show the
+map's mods beside the shop**. On a narrower screen (16:10) it keeps a
+readable width and reaches over the inventory, and a map with many long
+mods gets a smaller font so the panel still fits.
+
 The grid position was measured at 2560×1440 and scales to other
 resolutions. If the box is off on yours: open any Merchant window in game,
 then **⚙ Settings → General → Shop marker → Calibrate…** and click the
@@ -635,6 +650,7 @@ them when you know better than the market average, e.g. right after a patch.
 | `window.always_on_top` | `true` (default): the overlay stays above every window, the game included. `false`: an ordinary window that goes behind whatever you click; an alert pop-up or the hotkey still brings it forward once, without taking focus. Also a toggle in ⚙ Settings → General |
 | `popup.enabled` / `.opacity` / `.dismiss_key` | Alert pop-up while minimized (on) / its opacity (0.8, from 0.2) / the key that minimizes it again (`esc`; empty = none). All three also in ⚙ Settings → General |
 | `shop_overlay.enabled` / `.seconds` | Outline the item in Faustus' shop after a travel (on) / for how long (60s). Toggle and calibration also in ⚙ Settings → General |
+| `shop_overlay.panel` | `true` (default): with the marker, the map's alert card and mods right of the Merchant window until you click the item's box. Also a toggle in ⚙ Settings → General |
 | `shop_overlay.grid` / `.client_log` | The Merchant grid measured at some resolution (default: 2560×1440) / PoE's log path when it isn't found automatically |
 | `alerts.expiry_seconds` | How long an alert stays travel-able (16) |
 | `alerts.volume` | 0.0–1.0, also in the ⚙ panel |

@@ -555,6 +555,10 @@ game:
 shop_overlay:
   enabled: true
   seconds: 60          # how long the marker stays up after the hideout loads
+  # The traveled map's alert card and mods, right of the Merchant window,
+  # from the loading screen on. A click in the item's box (the purchase)
+  # takes the panel and every box down. Also in the ⚙ panel.
+  panel: true
   # PoE's LatestClient.txt / Client.txt; empty = found from the running game
   client_log: ""
   # The Merchant grid's outer edge in game pixels at some resolution; other

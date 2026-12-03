@@ -20,7 +20,15 @@ from collections.abc import Callable
 
 from sniper.gamewindow import GameRect
 from sniper.logging_setup import event
-from sniper.shopgrid import ShopGrid, ShopSpot, cell_box, from_corners, grid_side, place
+from sniper.shopgrid import (
+    ShopGrid,
+    ShopSpot,
+    cell_box,
+    from_corners,
+    grid_side,
+    panel_box,
+    place,
+)
 
 try:
     import win32con
@@ -36,6 +44,15 @@ GRID = "#ffd34d"  # the grid's outline (and every cell, in the test view)
 LABEL_BG = "#0b0e11"
 LABEL_FG = "#f2f4f5"
 STATS_FG = "#b9c3cc"  # the card's EV · Score · Diff line, a step under the name
+PANEL_BG = "#12171c"  # the mods panel: the app's own dark card colour
+PANEL_EDGE = "#2a333c"
+# the mods panel is built at these font scales in turn until it fits the
+# height beside the Merchant window (a map with many long mods)
+PANEL_SCALES = (1.0, 0.88, 0.78, 0.68)
+# what fills the mods panel: (frame, its width, the game height to scale
+# fonts by), all in Tk pixels. The overlay supplies it; this module only
+# places the frame.
+PanelBuilder = Callable[[tk.Frame, float, float], None]
 # tier order for who gets the best card spot (ShopSpot.title's first word)
 TIER_RANK = {"": 0, "JACKPOT": 1, "SUPER JACKPOT": 2, "SUPER MEGA JACKPOT": 3}
 
@@ -68,6 +85,7 @@ def place_cards(
     bounds: tuple[float, float],
     gap: float,
     grid: Rect,
+    avoid: tuple[Rect, ...] = (),
 ) -> list[tuple[float, float, str]]:
     """Where each box's card goes: (left, top, how it joins its box), in
     the order given (the caller puts the most important first, so it gets
@@ -78,9 +96,10 @@ def place_cards(
     left/right above or below, beside - joined by a pointer ("pointer").
     When the boxes are too crowded for that, it goes in the margin beside
     the shop grid (the side nearer its box first), as close to its box's
-    height as it fits, joined by a line ("line")."""
+    height as it fits, joined by a line ("line"). No card goes over the
+    `avoid` rects either (the mods panel)."""
     width, height = bounds
-    placed: list[Rect] = []
+    placed: list[Rect] = list(avoid)
     out: list[tuple[float, float, str]] = []
 
     def clamp(x: float, y: float, w: float, h: float) -> tuple[float, float]:
@@ -176,15 +195,25 @@ class ShopMarkerWindow:
                 event("shop_marker_init_failed", reason=repr(e))
                 self._hwnd = 0
         self.visible = False
+        self._panel: tk.Frame | None = None  # the mods panel, when drawn
+        # box n -> its rect, relative to the window; and the window's origin
+        self.boxes: dict[int, Rect] = {}
+        self._origin = (0, 0)
 
     def show(
-        self, rect: GameRect, grid: ShopGrid, spots: tuple[ShopSpot, ...], test: bool = False
+        self,
+        rect: GameRect,
+        grid: ShopGrid,
+        spots: tuple[ShopSpot, ...],
+        test: bool = False,
+        panel: PanelBuilder | None = None,
     ) -> None:
         """Mark each spot over the game (see draw) and show the window
         without taking focus."""
         if not self._hwnd or not spots:
             return
-        self.draw(rect, grid, spots, test)
+        self.draw(rect, grid, spots, test, panel)
+        self._origin = (rect.x, rect.y)
         self._win.geometry(f"{rect.w}x{rect.h}+{rect.x}+{rect.y}")
         try:
             win32gui.ShowWindow(self._hwnd, win32con.SW_SHOWNOACTIVATE)
@@ -202,17 +231,36 @@ class ShopMarkerWindow:
             return
         self.visible = True
 
+    def box_at(self, x: float, y: float) -> int | None:
+        """The number of the box under a screen point (Tk coordinates),
+        None when it is over none of them (or the marker is down)."""
+        if not self.visible:
+            return None
+        wx, wy = x - self._origin[0], y - self._origin[1]
+        for n, (x0, y0, x1, y1) in self.boxes.items():
+            if x0 <= wx <= x1 and y0 <= wy <= y1:
+                return n
+        return None
+
     def draw(
-        self, rect: GameRect, grid: ShopGrid, spots: tuple[ShopSpot, ...], test: bool = False
+        self,
+        rect: GameRect,
+        grid: ShopGrid,
+        spots: tuple[ShopSpot, ...],
+        test: bool = False,
+        panel: PanelBuilder | None = None,
     ) -> None:
         """Outline each spot's cell in its alert tier's colour (box_colour),
         numbered when there are several (1 = the item traveled to), each with
         a card beside it: a header in the tier colour naming the tier, then
         the reward and price, then EV, Score and difficulty. Cards are
         placed so they never overlap (place_cards). `test` also draws every
-        cell line, to check the calibration."""
+        cell line, to check the calibration. `panel` fills the mods panel,
+        drawn right of the Merchant window (draw_panel); cards keep clear
+        of it."""
         c = self._canvas
         c.delete("all")
+        self._drop_panel()
         pw, ph = rect.pw, rect.ph
 
         def tk_xy(px: float, py: float) -> tuple[float, float]:
@@ -252,6 +300,8 @@ class ShopMarkerWindow:
                 cx, cy = box[0] + r, box[1] + r
                 c.create_oval(cx - r, cy - r, cx + r, cy + r, fill=colour, outline=MARK_EDGE)
                 c.create_text(cx, cy, text=str(n), fill=MARK_EDGE, font=badge_font)
+        self.boxes = dict(boxes)
+        avoid = () if panel is None else (self.draw_panel(rect, grid, panel),)
         if test:
             self._test_note(rect, gx0, gx1, gy0)
             return
@@ -262,7 +312,7 @@ class ShopMarkerWindow:
         sizes = [self._card(n, spots[n - 1], many, rect.h) for n in order]
         gap = _px(rect.h, 10)
         spots_at = place_cards(
-            [boxes[n] for n in order], sizes, (rect.w, rect.h), gap, (gx0, gy0, gx1, gy1)
+            [boxes[n] for n in order], sizes, (rect.w, rect.h), gap, (gx0, gy0, gx1, gy1), avoid
         )
         for n, (w, h), (x, y, join) in zip(order, sizes, spots_at, strict=True):
             c.move(f"card{n}", x, y)
@@ -273,6 +323,44 @@ class ShopMarkerWindow:
             else:
                 self._pointer(boxes[n], card, colour)
         c.tag_raise("card")  # no line crosses a card
+
+    def draw_panel(self, rect: GameRect, grid: ShopGrid, build: PanelBuilder) -> Rect:
+        """The mods panel in the strip right of the Merchant window
+        (shopgrid.panel_box), as tall as its content and no taller than the
+        strip: `build` fills a frame at each of PANEL_SCALES until it fits.
+        A real widget on the canvas, so the text wraps and lays out like the
+        app's; the window stays click-through. Its rect, window-relative."""
+        x0, y0, x1, y1 = panel_box(grid, rect.pw, rect.ph)
+        sx, sy = rect.w / rect.pw, rect.h / rect.ph
+        left, top = x0 * sx, y0 * sy
+        width, room = (x1 - x0) * sx, (y1 - y0) * sy
+        frame = None
+        need = 0
+        for scale in PANEL_SCALES:
+            if frame is not None:
+                frame.destroy()
+            frame = tk.Frame(
+                self._canvas,
+                bg=PANEL_BG,
+                highlightthickness=max(1, _px(rect.h, 2)),
+                highlightbackground=PANEL_EDGE,
+            )
+            build(frame, width, rect.h * scale)
+            frame.update_idletasks()
+            need = frame.winfo_reqheight()
+            if need <= room:
+                break
+        height = min(need, room)
+        self._canvas.create_window(
+            left, top, window=frame, anchor="nw", width=width, height=height, tags="panel"
+        )
+        self._panel = frame
+        return left, top, left + width, top + height
+
+    def _drop_panel(self) -> None:
+        if self._panel is not None:
+            self._panel.destroy()
+            self._panel = None
 
     def _card(self, n: int, spot: ShopSpot, numbered: bool, h: int) -> tuple[float, float]:
         """Draw box n's card at the origin (tag "card{n}"); its size."""
@@ -399,6 +487,8 @@ class ShopMarkerWindow:
 
     def hide(self) -> None:
         self._canvas.delete("all")
+        self._drop_panel()
+        self.boxes = {}
         if self._hwnd and self.visible:
             try:
                 win32gui.ShowWindow(self._hwnd, win32con.SW_HIDE)

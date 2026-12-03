@@ -19,9 +19,11 @@ import psutil
 from sniper.logging_setup import event
 
 try:
+    import win32api
     import win32con
     import win32gui
 except ImportError:  # non-Windows dev machine; focus becomes a no-op
+    win32api = None
     win32gui = None
     win32con = None
 
@@ -224,3 +226,31 @@ def focus_poe_window(title: str) -> bool:
         return False
     event("game_focused", title=title)
     return True
+
+
+def primary_button_vk() -> int:
+    """The virtual key that reads the PRIMARY mouse button. GetAsyncKeyState
+    reads physical buttons, so with the buttons swapped (left-handed) the
+    one that clicks is the physical right. 0 without win32."""
+    if win32api is None:
+        return 0
+    try:
+        swapped = win32api.GetSystemMetrics(win32con.SM_SWAPBUTTON)
+    except Exception:
+        swapped = 0
+    return win32con.VK_RBUTTON if swapped else win32con.VK_LBUTTON
+
+
+def mouse_state(vk: int) -> tuple[bool, tuple[int, int]] | None:
+    """(is the button `vk` held, where the cursor is) in this process's own
+    (Tk) coordinates, or None without win32. Reads state only: nothing is
+    sent to any window, so watching for the purchase click in the shop
+    never touches the game."""
+    if win32api is None or not vk:
+        return None
+    try:
+        down = bool(win32api.GetAsyncKeyState(vk) & 0x8000)
+        x, y = win32api.GetCursorPos()
+    except Exception:
+        return None
+    return down, (x, y)

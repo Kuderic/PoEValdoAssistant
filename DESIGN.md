@@ -914,6 +914,35 @@ rule is untouched.
   virtualised coordinates (where to draw) and, under a temporary
   per-monitor-aware thread context, in physical pixels (what PoE lays out
   in).
+- **Mods panel** (`shop_overlay.panel`, ⚙ General toggle, saved as
+  `panel` in shop_overlay.yaml; on by default): with the marker, the
+  traveled alert (`spots[0]`, remembered as `_shop_view` when the travel
+  arms the marker) is drawn as the app's alert card without the history:
+  tier band, currency-mismatch banner, reward, price + currency, EV (its
+  caption names the fail chance) / Score / Difficulty, warning chips,
+  pairings, risks, the annotated mods (`_render_mods` with game-scaled
+  fonts). It is a Tk Frame embedded in the marker's canvas
+  (`create_window`), so it shares the marker's click-through, no-activate
+  window and comes and goes with it. Where (`shopgrid.panel_box`, from the
+  2560x1440 capture): the strip between the Merchant window's frame (grid
+  right + 39) and the inventory (880 from the right edge), from the
+  Merchant title (105 above the grid) down to 60 above the bottom, all
+  scaled with height; narrower than `PANEL_MIN_W` (330) it keeps that width
+  and reaches over the inventory. It takes the height its content needs;
+  too tall, it is rebuilt at `PANEL_SCALES` (1.0 down to 0.68) until it
+  fits. Cards are placed around it (`place_cards(avoid=...)`). The
+  settings Test shows it too (the top alert, else a note), to check where
+  it lands.
+- **Purchase click**: while the marker is up the overlay reads the mouse
+  every `BUY_POLL_MS` (15 ms): `GetAsyncKeyState` on the primary button
+  (`VK_RBUTTON` when the buttons are swapped: it reads physical buttons)
+  and `GetCursorPos`, both in the app's DPI-virtualised coordinates, the
+  same as Tk's (checked at 125% scaling). A press inside a box released
+  inside the same box is the purchase: every box, card and the panel come
+  down (logged `shop_marker_bought`, then `shop_marker_hidden` reason
+  `bought`). A button already held when the marker appears, a press
+  outside, or a drag off the box do not count. Reading button state sends
+  nothing to the game, so the one-press-one-action rule is untouched.
 - **Calibration** (`shopoverlay.Calibrator`, ⚙ General): a dimmed layer
   over the game takes two clicks on the grid's corners (`from_corners`
   refuses tiny or far-from-square boxes), previews 12x12 lines, and Enter
@@ -921,6 +950,7 @@ rule is untouched.
   grid), separate from `scoring_overrides.yaml` so neither save can clobber
   the other. They win over `config.yaml`'s `shop_overlay`.
 - Logged: `client_log`, `shop_marker_armed` (seller, spots),
+  `shop_marker_bought` (box, listing, cell), `shop_panel_changed`,
   `shop_marker_added` (a later same-seller alert, on screen or not),
   `shop_marker_shown` (spots, game size, calibrated or not), `shop_marker_hidden` (reason),
   `shop_marker_skipped`, `shop_calibration_started/done`.

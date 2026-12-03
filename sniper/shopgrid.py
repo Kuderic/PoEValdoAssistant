@@ -97,6 +97,37 @@ def cell_box(
     return left + x * cell, top + y * cell, left + (x + 1) * cell, top + (y + 1) * cell
 
 
+# The mods panel goes in the free strip right of the Merchant window,
+# measured on the same 2560x1440 capture: the window's frame ends 39px right
+# of the grid (x 1300), the inventory panel - pinned to the right edge and
+# scaled with height like the rest of the UI - starts 880px from the right
+# (x 1680), and the Merchant title bar is at y 240, 105px above the grid.
+# All in pixels at a 1440-high client.
+PANEL_FROM_GRID = 39 + 8  # the window frame, then a little air
+PANEL_INVENTORY_W = 880 + 8
+PANEL_ABOVE_GRID = 105
+PANEL_BOTTOM = 60  # clear of the flask bar's top
+# Narrower than this and the mods wrap into a column too thin to read: it
+# reaches over the inventory instead (it only shows until the purchase)
+PANEL_MIN_W = 330
+
+
+def panel_box(grid: ShopGrid, width: float, height: float) -> tuple[float, float, float, float]:
+    """(x0, y0, x1, y1) of the area for the mods panel in a `width` x
+    `height` client area: right of the Merchant window, left of the
+    inventory, from the Merchant title down. The panel takes its top and as
+    much of the height as its content needs."""
+    s = height / 1440
+    left, top, size = place(grid, width, height)
+    x0 = left + size + PANEL_FROM_GRID * s
+    x1 = width - PANEL_INVENTORY_W * s
+    if x1 - x0 < PANEL_MIN_W * s:
+        x1 = min(width, x0 + PANEL_MIN_W * s)
+        x0 = max(0.0, min(x0, x1 - PANEL_MIN_W * s))
+    y0 = max(0.0, top - PANEL_ABOVE_GRID * s)
+    return x0, y0, x1, max(y0, height - PANEL_BOTTOM * s)
+
+
 def from_corners(
     a: tuple[float, float], b: tuple[float, float], width: int, height: int
 ) -> ShopGrid:
@@ -142,8 +173,8 @@ def grid_from_mapping(raw) -> ShopGrid:
 
 
 def load_saved(path: Path) -> dict:
-    """{"enabled": bool, "grid": ShopGrid} - whatever of those the settings
-    panel saved. A broken file is ignored, never fatal."""
+    """{"enabled": bool, "panel": bool, "grid": ShopGrid} - whatever of
+    those the settings panel saved. A broken file is ignored, never fatal."""
     try:
         raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     except (OSError, yaml.YAMLError):
@@ -153,15 +184,17 @@ def load_saved(path: Path) -> dict:
     out: dict = {}
     if isinstance(raw.get("enabled"), bool):
         out["enabled"] = raw["enabled"]
+    if isinstance(raw.get("panel"), bool):
+        out["panel"] = raw["panel"]
     if raw.get("grid") is not None:
         with contextlib.suppress(ValueError):
             out["grid"] = grid_from_mapping(raw["grid"])
     return out
 
 
-def save(path: Path, enabled: bool, grid: ShopGrid | None) -> None:
+def save(path: Path, enabled: bool, grid: ShopGrid | None, panel: bool = True) -> None:
     """Persist the panel's values. grid None = back to the default."""
-    data: dict = {"enabled": enabled}
+    data: dict = {"enabled": enabled, "panel": panel}
     if grid is not None:
         data["grid"] = asdict(grid)
     path.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")

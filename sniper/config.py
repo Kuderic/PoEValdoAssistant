@@ -463,6 +463,9 @@ class ShopOverlayConfig:
     client_log: str = ""
     # the Merchant window's grid at some resolution; None = DEFAULT_GRID
     grid: ShopGrid | None = None
+    # with the marker, the traveled map's alert card and mods right of the
+    # Merchant window, until the item's box is clicked
+    panel: bool = True
 
 
 @dataclass(frozen=True)
@@ -918,9 +921,13 @@ def _shop_overlay(raw: dict, saved_path: Path) -> ShopOverlayConfig:
     enabled = raw.get("enabled", True)
     if not isinstance(enabled, bool):
         raise ConfigError("shop_overlay.enabled must be true or false")
+    panel = raw.get("panel", True)
+    if not isinstance(panel, bool):
+        raise ConfigError("shop_overlay.panel must be true or false")
     saved = load_saved(saved_path)
     return ShopOverlayConfig(
         enabled=saved.get("enabled", enabled),
+        panel=saved.get("panel", panel),
         seconds=seconds,
         client_log=str(raw.get("client_log") or ""),
         grid=saved.get("grid", grid),

@@ -43,7 +43,13 @@ from sniper.bus import (
     WarmupStatus,
 )
 from sniper.config import ALERT_TIERS, POPUP_MIN_OPACITY, Config
-from sniper.gamewindow import game_client_rect, minimize_without_focus, raise_without_focus
+from sniper.gamewindow import (
+    game_client_rect,
+    minimize_without_focus,
+    mouse_state,
+    primary_button_vk,
+    raise_without_focus,
+)
 from sniper.hotkey import trigger_key
 from sniper.logging_setup import event
 from sniper.margin import net_yield
@@ -662,6 +668,12 @@ SOUND_STYLE_LABELS = {"short": "Short", "jingle": "Soft jingle", "windows": "Win
 TIER_NAMES = {"normal": "Normal", "jackpot": "Jackpot", "super": "Super", "mega": "Super mega"}
 # the settings panel's Test button shows the shop grid over the game this long
 SHOP_TEST_S = 10.0
+# while the marker is up, the mouse is read this often for the purchase
+# click in a box (a click is held ~60-120ms, so none slips between reads)
+BUY_POLL_MS = 15
+# the mods panel's font sizes are given in the app's point sizes (9 = mod
+# text); at a 1440-high game this many pixels per point
+PANEL_PX_PER_PT = 15 / 9
 # the main window's smallest size; the alert pop-up lifts the height limit
 MIN_SIZE = (470, 380)
 # space kept under the alert card in the pop-up, so its border shows
@@ -912,6 +924,15 @@ class Overlay:
         # travel click lands, the seller's item cell is outlined over the
         # game once the hideout starts loading
         self._shop_enabled = config.shop_overlay.enabled
+        # the traveled map's card and mods beside the Merchant window
+        self._shop_panel = config.shop_overlay.panel
+        self._shop_view: AlertView | None = None  # the alert traveled to
+        # the purchase-click watch: its after() id, the button it reads,
+        # whether it was down at the last read, and the box it went down in
+        self._buy_watch_id: str | None = None
+        self._buy_vk = 0
+        self._buy_down = False
+        self._buy_press: int | None = None
         self._shop_grid: ShopGrid | None = config.shop_overlay.grid  # None = default
         self._shop_marker = ShopMarker(config.shop_overlay.seconds)
         self._shop_window: ShopMarkerWindow | None = None  # built on first use
@@ -2182,11 +2203,13 @@ class Overlay:
             # sniping - that there is nothing to travel to.
         return "No active alert"
 
-    def _render_mods(self, parent: tk.Frame, mods, bg: str, wrap: int) -> None:
+    def _render_mods(self, parent: tk.Frame, mods, bg: str, wrap: int, font=None) -> None:
         """One row per mod: a severity square, the text, and its scoring
         modifier pinned right so the modifiers line up as a scannable column
         instead of trailing off after ragged mod text. Caller clears
-        `parent` first."""
+        `parent` first. `font(role, size, weight)` defaults to the app's own
+        fonts (the in-game mods panel passes game-scaled ones)."""
+        font = font or self._font
         for text, note, level in mods:
             fg = BAD if level == "red" else WARN if level == "yellow" else DIM
             weight = "bold" if level != "none" else "normal"
@@ -2204,7 +2227,7 @@ class Overlay:
                     text=note,
                     bg=bg,
                     fg=fg,
-                    font=self._font("mono", 9, weight),
+                    font=font("mono", 9, weight),
                     anchor="ne",
                 ).pack(side="right", padx=(10, 0), anchor="n")
             tk.Label(
@@ -2212,7 +2235,7 @@ class Overlay:
                 text=text,
                 bg=bg,
                 fg=fg,
-                font=self._font("ui", 9, weight),
+                font=font("ui", 9, weight),
                 anchor="w",
                 justify="left",
                 wraplength=wrap,
@@ -2754,6 +2777,7 @@ class Overlay:
         spots = tuple(s for s in (_shop_spot(v) for v in (view, *others)) if s is not None)
         if not spots:
             return
+        self._shop_view = view
         log_live = self._client_log is not None
         event(
             "shop_marker_armed",
@@ -2802,7 +2826,8 @@ class Overlay:
         if self._shop_window is None:
             self._shop_window = ShopMarkerWindow(self._root, self._families.get("ui", "Segoe UI"))
         grid = self._shop_grid or DEFAULT_GRID
-        self._shop_window.show(rect, grid, spots, test=test)
+        panel = self._panel_builder(spots, test)
+        self._shop_window.show(rect, grid, spots, test=test, panel=panel)
         event(
             "shop_marker_shown",
             reason=reason,
@@ -2810,11 +2835,309 @@ class Overlay:
             test=test,
             game=[rect.pw, rect.ph],
             calibrated=self._shop_grid is not None,
+            panel=panel is not None,
             **fields,
         )
         if self._shop_tick_id is None:
             self._shop_tick_id = self._root.after(250, self._shop_tick)
+        if not test:
+            self._start_buy_watch()
         self._shop_refresh_boxes()
+
+    def _panel_builder(self, spots, test: bool):
+        """What fills the mods panel beside the Merchant window: the alert
+        traveled to (spots[0]), or for the settings Test the top alert (else
+        a note on what goes there). None when the panel is off or the
+        traveled alert is not known."""
+        if not self._shop_panel:
+            return None
+        if test:
+            view = self._top_view()
+            if view is None:
+                return self._fill_panel_note
+        else:
+            view = self._shop_view
+            if view is None or not spots or spots[0].listing_id != view.listing_id:
+                return None
+        return lambda frame, width, h: self._fill_travel_panel(frame, view, width, h)
+
+    def _panel_font(self, h: float):
+        """font(role, size, weight) for the mods panel: the app's point
+        sizes turned into pixels that scale with the game's height."""
+
+        def font(role: str, size: float, weight: str = "normal"):
+            px = max(6, round(size * PANEL_PX_PER_PT * h / 1440))
+            return (self._families.get(role, role), -px, weight)
+
+        return font
+
+    def _fill_panel_note(self, frame: tk.Frame, width: float, h: float) -> None:
+        """The settings Test with no alert up: say what goes here."""
+        font = self._panel_font(h)
+        frame.config(bg=SURFACE)
+        pad = max(4, round(12 * h / 1440))
+        tk.Label(
+            frame, text="Mods panel", bg=SURFACE, fg=FG, font=font("ui", 13, "bold"), anchor="w"
+        ).pack(fill="x", padx=pad, pady=(pad, 0))
+        tk.Label(
+            frame,
+            text="After a travel, the map's alert card and mods show here "
+            "until you click its box in the shop.",
+            bg=SURFACE,
+            fg=DIM,
+            font=font("ui", 9),
+            anchor="w",
+            justify="left",
+            wraplength=max(50, width - 2 * pad),
+        ).pack(fill="x", padx=pad, pady=(2, pad))
+
+    def _fill_travel_panel(self, frame: tk.Frame, view: AlertView, width: float, h: float) -> None:
+        """The alert card as an in-game panel, history left out: tier,
+        currency guard, reward, price AND currency, EV (with the fail chance
+        it counts) / score / difficulty, warnings, deadly pairings, failure
+        risks, then every mod with its scoring note."""
+        font = self._panel_font(h)
+        frame.config(bg=SURFACE)
+        pad = max(4, round(12 * h / 1440))
+        inner_w = max(50, width - 2 * pad)
+        tier = _tier(view)
+        if tier is not None:
+            tk.Label(
+                frame,
+                text=tier.title,
+                bg=tier.banner,
+                fg="white",
+                font=font("ui", 12, "bold"),
+                anchor="w",
+                padx=pad,
+                pady=max(2, pad // 2),
+            ).pack(fill="x")
+        if view.mismatch:
+            tk.Label(
+                frame,
+                text=f"⚠  CURRENCY MISMATCH: {view.currency.upper()} ≠ "
+                f"ref {view.reference_currency.upper()}",
+                bg=BAD_FILL,
+                fg="white",
+                font=font("ui", 10, "bold"),
+                wraplength=inner_w,
+                pady=max(2, pad // 3),
+            ).pack(fill="x")
+        tk.Label(
+            frame,
+            text=_display_name(view.key),
+            bg=SURFACE,
+            fg=tier.soft if tier else FG,
+            font=font("ui", 15, "bold"),
+            anchor="w",
+            justify="left",
+            wraplength=inner_w,
+        ).pack(fill="x", padx=pad, pady=(pad, 0))
+        # price and currency, as prominent as the name (the scam guard)
+        tk.Label(
+            frame,
+            text=f"{view.amount:g} {view.currency}",
+            bg=SURFACE,
+            fg=BAD if view.mismatch else PRICE,
+            font=font("num", 15),
+            anchor="w",
+        ).pack(fill="x", padx=pad)
+        subtitle = (
+            "  ·  ".join(b for b in (view.item_name, view.seller) if b and b != view.key)
+            if view.generic
+            else self._reward_value_text(view)
+        )
+        if subtitle:
+            tk.Label(
+                frame,
+                text=subtitle,
+                bg=SURFACE,
+                fg=DIM,
+                font=font("ui", 8),
+                anchor="w",
+                justify="left",
+                wraplength=inner_w,
+            ).pack(fill="x", padx=pad)
+        if not view.generic:
+            self._panel_stats(frame, view, font, pad)
+        chips = [
+            (f"❗ {label.upper()}", "white", BAD_FILL)
+            if color == "red"
+            else (f"⚠ {label.upper()}", WARN, SURFACE)
+            for label, color in view.special_warnings
+        ] + [(f"⚠ {label}", WARN, SURFACE) for label in view.warn_labels]
+        if chips:
+            row = tk.Frame(frame, bg=SURFACE)
+            row.pack(fill="x", padx=pad, pady=(max(2, pad // 2), 0))
+            for text, fg, bg in chips:
+                tk.Label(
+                    row, text=text, bg=bg, fg=fg, font=font("ui", 8, "bold"), padx=5, pady=1
+                ).pack(side="left", padx=(0, 4))
+        for label, note, mult in view.pairings:
+            block = tk.Frame(frame, bg=PAIR_BG)
+            block.pack(fill="x", padx=pad, pady=(max(2, pad // 2), 0))
+            tk.Label(
+                block,
+                text=f"☠  {label.upper()}  ×{mult:g}",
+                bg=PAIR_BG,
+                fg=PAIR_FG,
+                font=font("ui", 9, "bold"),
+                anchor="w",
+                justify="left",
+                wraplength=inner_w - 12,
+                padx=6,
+            ).pack(fill="x")
+            if note:
+                tk.Label(
+                    block,
+                    text=note,
+                    bg=PAIR_BG,
+                    fg=PAIR_FG,
+                    font=font("ui", 8),
+                    anchor="w",
+                    justify="left",
+                    wraplength=inner_w - 12,
+                    padx=6,
+                ).pack(fill="x")
+        for label, note, chance in view.risks:
+            block = tk.Frame(frame, bg=RISK_BG)
+            block.pack(fill="x", padx=pad, pady=(max(2, pad // 2), 0))
+            # one wrapping line: side by side, a long label lost its end to
+            # the chance in the panel's narrow column
+            tk.Label(
+                block,
+                text=f"⚠  {label.upper()}  ·  {chance:.0%} FAIL",
+                bg=RISK_BG,
+                fg=BAD if chance >= 1.0 else RISK_FG,
+                font=font("ui", 9, "bold"),
+                anchor="w",
+                justify="left",
+                wraplength=inner_w - 12,
+                padx=6,
+            ).pack(fill="x")
+            if note:
+                tk.Label(
+                    block,
+                    text=note,
+                    bg=RISK_BG,
+                    fg=RISK_FG,
+                    font=font("ui", 8),
+                    anchor="w",
+                    justify="left",
+                    wraplength=inner_w - 12,
+                    padx=6,
+                ).pack(fill="x")
+        if view.mods:
+            mods = tk.Frame(frame, bg=MODS_BG, pady=max(2, pad // 2))
+            mods.pack(fill="x", padx=pad, pady=(pad, 0))
+            # the text column: the panel less its border and padding, the
+            # row padding, the severity square and the widest scoring note
+            # (pinned right, like the app), and the labels' own insets
+            note_font = tkfont.Font(font=font("mono", 9, "bold"))
+            notes = max((note_font.measure(n) for _t, n, _l in view.mods if n), default=0)
+            border = 2 * int(frame.cget("highlightthickness") or 0)
+            wrap = int(inner_w - border - 2 * 10 - 14 - (notes + 10 if notes else 0) - 8)
+            self._render_mods(mods, view.mods, MODS_BG, wrap=max(60, wrap), font=font)
+        tk.Label(
+            frame,
+            text="Click its box in the shop to buy: the boxes and this panel then close.",
+            bg=SURFACE,
+            fg=FAINT,
+            font=font("ui", 8),
+            anchor="w",
+            justify="left",
+            wraplength=inner_w,
+        ).pack(fill="x", padx=pad, pady=(max(2, pad // 2), pad))
+
+    def _panel_stats(self, frame: tk.Frame, view: AlertView, font, pad: int) -> None:
+        """EV / SCORE / DIFFICULTY, coloured as on the alert card."""
+        jp = _tier(view)
+        ratio = net_yield(view.net_div, view.difficulty)
+        if ratio is None:
+            ratio_text = "?"
+        else:
+            ratio_text = f"{ratio:+.0f}" if abs(ratio) >= 100 else f"{ratio:+.1f}"
+        clears = ratio is not None and ratio >= self._current_threshold
+        ev_cap = _ev_caption(view.fail_chance)
+        if view.difficulty > DIFF_BAD:
+            diff_fg = BAD
+        elif view.difficulty > DIFF_WARN:
+            diff_fg = WARN
+        else:
+            diff_fg = FG
+        cells = (
+            (
+                ev_cap["text"],
+                ev_cap["fg"],
+                f"{view.net_div:+.0f}d",
+                jp.soft if jp else GOOD if view.net_div > 0 else BAD,
+            ),
+            ("SCORE", DIM, ratio_text, jp.soft if jp else YIELD_FG if clears else WARN),
+            ("DIFFICULTY", DIM, f"{view.difficulty:.0f}", diff_fg),
+        )
+        row = tk.Frame(frame, bg=SURFACE)
+        row.pack(fill="x", padx=pad, pady=(max(2, pad // 2), 0))
+        for col, (cap, cap_fg, value, fg) in enumerate(cells):
+            row.columnconfigure(col, weight=1, uniform="stat")
+            cell = tk.Frame(row, bg=SURFACE)
+            cell.grid(row=0, column=col, sticky="w")
+            tk.Label(cell, text=cap, bg=SURFACE, fg=cap_fg, font=font("ui", 7, "bold")).pack(
+                anchor="w"
+            )
+            tk.Label(cell, text=value, bg=SURFACE, fg=fg, font=font("num", 14)).pack(anchor="w")
+
+    def _start_buy_watch(self) -> None:
+        """Read the mouse while the marker is up: a click inside one of its
+        boxes is the purchase (see _buy_watch). A button already held when
+        the marker goes up does not count."""
+        if self._buy_watch_id is not None:
+            return
+        self._buy_vk = primary_button_vk()
+        state = mouse_state(self._buy_vk)
+        if state is None:  # no win32: the marker just times out as before
+            return
+        self._buy_down, self._buy_press = state[0], None
+        self._buy_watch_id = self._root.after(BUY_POLL_MS, self._buy_watch)
+
+    def _stop_buy_watch(self) -> None:
+        if self._buy_watch_id is not None:
+            self._root.after_cancel(self._buy_watch_id)
+            self._buy_watch_id = None
+        self._buy_press = None
+
+    def _buy_watch(self) -> None:
+        """One read: a press inside a box, released inside the same box, is
+        a click on that item - the purchase. Reads only; the click itself
+        went to the game."""
+        self._buy_watch_id = None
+        win = self._shop_window
+        state = mouse_state(self._buy_vk)
+        if win is None or not win.visible or state is None:
+            return
+        down, (x, y) = state
+        if down and not self._buy_down:
+            self._buy_press = win.box_at(x, y)
+        elif not down and self._buy_down:
+            pressed, self._buy_press = self._buy_press, None
+            if pressed is not None and win.box_at(x, y) == pressed:
+                self._shop_bought(pressed)
+                return
+        self._buy_down = down
+        self._buy_watch_id = self._root.after(BUY_POLL_MS, self._buy_watch)
+
+    def _shop_bought(self, box: int) -> None:
+        """The item's box was clicked: it is bought, so every box, card and
+        the mods panel come down."""
+        shown = self._shop_marker.shown or ()
+        spot = shown[box - 1] if 0 < box <= len(shown) else None
+        event(
+            "shop_marker_bought",
+            box=box,
+            listing_id=spot.listing_id if spot else None,
+            stash=[spot.tab, spot.x, spot.y] if spot else None,
+        )
+        self._shop_marker.cancel()
+        self._shop_hide("bought", box=box)
 
     def _shop_tick(self) -> None:
         self._shop_tick_id = None
@@ -2825,6 +3148,7 @@ class Overlay:
         self._shop_refresh_boxes()
 
     def _shop_hide(self, reason: str, **fields) -> None:
+        self._stop_buy_watch()
         if self._shop_window is not None and self._shop_window.visible:
             self._shop_window.hide()
             event("shop_marker_hidden", reason=reason, **fields)
@@ -2890,10 +3214,18 @@ class Overlay:
         self._shop_refresh_boxes()
         self._save_shop()
 
+    def _set_shop_panel(self, on: bool) -> None:
+        self._shop_panel = on
+        event("shop_panel_changed", on=on)
+        self._save_shop()
+
     def _save_shop(self) -> None:
         try:
             save_shop_settings(
-                self._config.state_dir / SHOP_OVERLAY_NAME, self._shop_enabled, self._shop_grid
+                self._config.state_dir / SHOP_OVERLAY_NAME,
+                self._shop_enabled,
+                self._shop_grid,
+                panel=self._shop_panel,
             )
         except OSError as e:
             event("shop_settings_save_failed", error=repr(e))
@@ -4147,6 +4479,34 @@ class Overlay:
             (
                 f"mark the item in faustus' shop {shop_hint} merchant overlay".casefold(),
                 [shop_name, shop_btn],
+            )
+        )
+        card, r = next_row()
+        panel_hint = (
+            "With the marker, the map's alert card and mods show right\n"
+            "of the Merchant window from the loading screen on, so you\n"
+            "can read them before you buy. Clicking the item's box (the\n"
+            "purchase) closes the boxes and the panel."
+        )
+        panel_name = row_label(card, r, "Show the map's mods beside the shop", panel_hint)
+        panel_btn = tk.Label(card, bg=BOX, font=self._font("ui", 9), padx=8, cursor="hand2")
+
+        def show_panel_toggle() -> None:
+            on = self._shop_panel
+            panel_btn.config(text="☑ On" if on else "☐ Off", fg=GOOD if on else DIM)
+
+        def toggle_panel(_event=None) -> None:
+            self._set_shop_panel(not self._shop_panel)
+            show_panel_toggle()
+
+        show_panel_toggle()
+        panel_btn.bind("<Button-1>", toggle_panel)
+        panel_btn.grid(row=r, column=1, columnspan=2, padx=(2, 12), pady=2, sticky="w")
+        self._shop_panel_toggle = (panel_btn, toggle_panel)  # for tests
+        sections[-1]["rows"].append(
+            (
+                f"show the map's mods beside the shop {panel_hint} panel overlay".casefold(),
+                [panel_name, panel_btn],
             )
         )
         button_row(

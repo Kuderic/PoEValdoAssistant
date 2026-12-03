@@ -112,9 +112,9 @@ def test_saved_settings_round_trip_and_a_broken_file_is_ignored(tmp_path):
     path = tmp_path / shopgrid.SHOP_OVERLAY_NAME
     grid = ShopGrid(300, 260, 640, 1920, 1080)
     save(path, False, grid)
-    assert load_saved(path) == {"enabled": False, "grid": grid}
-    save(path, True, None)
-    assert load_saved(path) == {"enabled": True}
+    assert load_saved(path) == {"enabled": False, "panel": True, "grid": grid}
+    save(path, True, None, panel=False)
+    assert load_saved(path) == {"enabled": True, "panel": False}
     path.write_text("grid: [not, a, mapping", encoding="utf-8")
     assert load_saved(path) == {}
     assert load_saved(tmp_path / "missing.yaml") == {}
@@ -371,9 +371,10 @@ class FakeWindow:
         self.visible = False
         self.shown: list[tuple] = []
 
-    def show(self, rect, grid, spots, test=False):
+    def show(self, rect, grid, spots, test=False, panel=None):
         self.visible = True
         self.shown.append((rect, grid, spots, test))
+        self.panel = panel
 
     @property
     def last_cells(self):
@@ -394,6 +395,8 @@ def overlay(monkeypatch, tmp_path):
         pytest.skip("no display")
     root.withdraw()
     monkeypatch.setattr(overlay_mod, "game_client_rect", lambda title: RECT)
+    # no real mouse: the purchase-click watch stays off unless a test fakes it
+    monkeypatch.setattr(overlay_mod, "mouse_state", lambda vk: None)
     bus = Bus()
     config = replace(make_config(), state_dir=tmp_path)
     ov = overlay_mod.Overlay(root, bus, config)
@@ -526,7 +529,7 @@ def test_switched_off_nothing_is_marked_and_the_choice_is_saved(overlay, tmp_pat
     bus.put(ClickOutcome("L1", True, ""))
     ov._drain_once()
     assert ov._shop_window.shown == []
-    assert load_saved(tmp_path / shopgrid.SHOP_OVERLAY_NAME) == {"enabled": False}
+    assert load_saved(tmp_path / shopgrid.SHOP_OVERLAY_NAME)["enabled"] is False
 
 
 def test_a_calibrated_grid_is_what_gets_drawn(overlay):
@@ -884,3 +887,271 @@ def test_a_failure_that_is_not_a_sale_leaves_the_marker(overlay):
     bus.put(ClickOutcome("L1", False, "travel just sent - click again to re-travel"))
     ov._drain_once()
     assert ov._shop_window.visible is True
+
+
+# ------------------------------------------------------- the mods panel
+#
+# Measured on the same 2560x1440 capture: the Merchant window's frame ends at
+# x 1300, the inventory starts at x 1680, the Merchant title is at y 240.
+
+
+def test_the_panel_fills_the_strip_between_the_merchant_window_and_the_inventory():
+    x0, y0, x1, y1 = shopgrid.panel_box(DEFAULT_GRID, 2560, 1440)
+    assert 1300 <= x0 <= 1320
+    assert 1660 <= x1 <= 1680
+    assert y0 == pytest.approx(240)
+    assert y1 == pytest.approx(1440 - shopgrid.PANEL_BOTTOM)
+
+
+def test_the_panel_scales_with_the_game_like_the_rest_of_the_ui():
+    big = shopgrid.panel_box(DEFAULT_GRID, 2560, 1440)
+    small = shopgrid.panel_box(DEFAULT_GRID, 1920, 1080)
+    assert small == pytest.approx(tuple(v * 0.75 for v in big))
+
+
+def test_a_narrow_strip_gives_a_readable_panel_over_the_inventory():
+    """16:10 leaves less room right of the Merchant window: the panel keeps
+    its minimum width (it only shows until the purchase) and stays on screen."""
+    x0, _y0, x1, _y1 = shopgrid.panel_box(DEFAULT_GRID, 1600, 1200)
+    s = 1200 / 1440
+    assert x1 - x0 == pytest.approx(shopgrid.PANEL_MIN_W * s)
+    assert x0 >= 0 and x1 <= 1600
+    left, _top, size = place(DEFAULT_GRID, 1600, 1200)
+    assert x0 >= left + size  # still right of the grid
+
+
+def test_cards_keep_clear_of_the_panel():
+    from sniper.shopoverlay import place_cards
+
+    box = (900.0, 500.0, 960.0, 560.0)
+    panel = (0.0, 0.0, 2000.0, 495.0)  # everything above the box is taken
+    ((x, y, _join),) = place_cards([box], [(200.0, 60.0)], (2560, 1440), 10, box, (panel,))
+    assert not overlap((x, y, x + 200, y + 60), panel)
+
+
+def test_the_panel_toggle_is_saved_and_read_back(tmp_path):
+    cfg = write(tmp_path / "config.yaml", "shop_overlay:\n  panel: true\n")
+    assert load_config(cfg).shop_overlay.panel is True
+    save(tmp_path / shopgrid.SHOP_OVERLAY_NAME, True, None, panel=False)
+    assert load_config(cfg).shop_overlay.panel is False
+    with pytest.raises(ConfigError, match="panel"):
+        load_config(write(tmp_path / "bad.yaml", "shop_overlay:\n  panel: maybe\n"))
+
+
+def test_the_settings_toggle_switches_the_panel_and_saves_it(overlay, tmp_path):
+    ov, _bus = overlay
+    ov._open_tuning()
+    button, click = ov._shop_panel_toggle
+    assert button.cget("text") == "☑ On"
+    click()
+    assert ov._shop_panel is False and button.cget("text") == "☐ Off"
+    assert load_saved(tmp_path / shopgrid.SHOP_OVERLAY_NAME)["panel"] is False
+
+
+def land(ov, bus, v):
+    """Travel to `v`, the click lands, the hideout loads (no client log)."""
+    bus.put(Traveled(v))
+    bus.put(ClickOutcome(v.listing_id, True, ""))
+    ov._drain_once()
+
+
+def panel_texts(ov, v) -> list[str]:
+    """Every label's text in the panel the overlay builds for `v`."""
+    frame = tk.Frame(ov._root)
+    ov._fill_travel_panel(frame, v, 380, 1440)
+    out = []
+
+    def walk(w):
+        for child in w.winfo_children():
+            if isinstance(child, tk.Label):
+                out.append(child.cget("text"))
+            walk(child)
+
+    walk(frame)
+    frame.destroy()
+    return out
+
+
+def test_the_marker_carries_the_panel_for_the_alert_traveled_to(overlay):
+    ov, bus = overlay
+    land(ov, bus, alert())
+    assert ov._shop_window.panel is not None
+    ov._shop_panel = False  # switched off: boxes only
+    land(ov, bus, alert("L2"))
+    assert ov._shop_window.panel is None
+
+
+def test_the_panel_is_the_alert_card_without_the_history(overlay):
+    ov, _bus = overlay
+    v = replace(
+        alert(),
+        amount=150,
+        currency="divine",
+        mods=(
+            ("Area contains an additional Legion Encounter", "×2", "red"),
+            ("Monsters fire 2 additional Projectiles", "", "none"),
+        ),
+        pairings=(("Legion + melee-range only", "Makes the Legion much harder", 2.0),),
+        risks=(("Legion + melee-range only", "Packs often outlast the encounter", 0.25),),
+        fail_chance=0.25,
+    )
+    texts = panel_texts(ov, v)
+    assert "Nimis" in texts
+    assert "150 divine" in texts  # price AND currency
+    assert "EV · 25% FAIL" in texts
+    assert "☠  LEGION + MELEE-RANGE ONLY  ×2" in texts
+    assert "⚠  LEGION + MELEE-RANGE ONLY  ·  25% FAIL" in texts
+    assert "Area contains an additional Legion Encounter" in texts
+    assert "Monsters fire 2 additional Projectiles" in texts
+    assert not any("RECENT" in t or "WATCHING" in t for t in texts)
+
+
+def test_the_panel_flags_a_currency_mismatch(overlay):
+    ov, _bus = overlay
+    v = replace(alert(), amount=150, currency="chaos", mismatch=True)
+    texts = panel_texts(ov, v)
+    assert "⚠  CURRENCY MISMATCH: CHAOS ≠ ref DIVINE" in texts
+    assert "150 chaos" in texts
+
+
+class Mouse:
+    """A scripted primary button and cursor for the purchase-click watch."""
+
+    def __init__(self):
+        self.down = False
+        self.at = (0, 0)
+
+    def __call__(self, vk):
+        return self.down, self.at
+
+
+def box_one(ov):
+    """Box 1 at (100-140, 100-140) while the marker is up."""
+    ov._shop_window.box_at = lambda x, y: (
+        1 if ov._shop_window.visible and 100 <= x <= 140 and 100 <= y <= 140 else None
+    )
+
+
+@pytest.fixture
+def buying(overlay, monkeypatch):
+    """The marker up over box 1; a scripted mouse."""
+    from sniper import overlay as overlay_mod
+
+    ov, bus = overlay
+    mouse = Mouse()
+    monkeypatch.setattr(overlay_mod, "mouse_state", mouse)
+    monkeypatch.setattr(overlay_mod, "primary_button_vk", lambda: 1)
+    box_one(ov)
+    land(ov, bus, alert())
+    assert ov._shop_window.visible and ov._buy_watch_id is not None
+
+    def step(down, at):
+        mouse.down, mouse.at = down, at
+        ov._buy_watch()
+
+    return ov, step
+
+
+def test_a_click_in_the_box_takes_every_overlay_down(buying):
+    ov, step = buying
+    step(False, (120, 120))
+    step(True, (120, 120))
+    assert ov._shop_window.visible  # pressed, not yet clicked
+    step(False, (121, 119))
+    assert ov._shop_window.visible is False
+    assert ov._shop_marker.shown is None
+    assert ov._buy_watch_id is None  # nothing left to watch
+
+
+@pytest.mark.parametrize(
+    "steps",
+    [
+        [(True, (10, 10)), (False, (120, 120))],  # pressed elsewhere, released on it
+        [(True, (120, 120)), (False, (300, 300))],  # dragged off the box
+        [(True, (10, 10)), (False, (10, 10))],  # a click somewhere else
+    ],
+    ids=["pressed outside", "dragged away", "elsewhere"],
+)
+def test_other_clicks_leave_the_overlays_up(buying, steps):
+    ov, step = buying
+    step(False, (0, 0))
+    for down, at in steps:
+        step(down, at)
+    assert ov._shop_window.visible
+    assert ov._buy_watch_id is not None
+
+
+def test_a_button_already_held_when_the_marker_appears_does_not_count(overlay, monkeypatch):
+    from sniper import overlay as overlay_mod
+
+    ov, bus = overlay
+    mouse = Mouse()
+    mouse.down, mouse.at = True, (120, 120)  # held through the loading screen
+    monkeypatch.setattr(overlay_mod, "mouse_state", mouse)
+    monkeypatch.setattr(overlay_mod, "primary_button_vk", lambda: 1)
+    box_one(ov)
+    land(ov, bus, alert())
+    mouse.down = False
+    ov._buy_watch()
+    assert ov._shop_window.visible
+
+
+def test_the_purchase_is_logged(buying, monkeypatch):
+    from sniper import overlay as overlay_mod
+
+    ov, step = buying
+    logged = []
+    monkeypatch.setattr(overlay_mod, "event", lambda name, **f: logged.append((name, f)))
+    step(False, (120, 120))
+    step(True, (120, 120))
+    step(False, (120, 120))
+    names = [n for n, _f in logged]
+    assert "shop_marker_bought" in names
+    assert dict(logged)["shop_marker_hidden"]["reason"] == "bought"
+
+
+def test_the_window_knows_which_box_is_under_a_point(drawn):
+    spots = (card_spot("A", 8, 9), card_spot("B", 2, 2))
+    drawn.show(RECT, DEFAULT_GRID, spots)
+    x0, y0, x1, y1 = box_rects(spots)[0]
+    assert drawn.box_at((x0 + x1) / 2, (y0 + y1) / 2) == 1
+    bx0, by0, bx1, by1 = box_rects(spots)[1]
+    assert drawn.box_at((bx0 + bx1) / 2, (by0 + by1) / 2) == 2
+    assert drawn.box_at(5, 5) is None
+    drawn.hide()
+    assert drawn.box_at((x0 + x1) / 2, (y0 + y1) / 2) is None
+
+
+def test_the_window_draws_the_panel_in_the_strip_and_no_card_covers_it(drawn):
+    built = []
+
+    def build(frame, width, h):
+        built.append((width, h))
+        tk.Label(frame, text="mods", height=4).pack()
+
+    spots = (card_spot("A", 11, 4), card_spot("B", 11, 5), card_spot("C", 10, 4))
+    drawn.show(RECT, DEFAULT_GRID, spots, panel=build)
+    c = drawn._canvas
+    (item,) = c.find_withtag("panel")
+    px, py = c.coords(item)
+    sx = RECT.w / RECT.pw
+    x0, y0, x1, _y1 = shopgrid.panel_box(DEFAULT_GRID, RECT.pw, RECT.ph)
+    assert (px, py) == pytest.approx((x0 * sx, y0 * sx))
+    assert built[0][0] == pytest.approx((x1 - x0) * sx)
+    panel = (px, py, px + float(c.itemcget(item, "width")), py + float(c.itemcget(item, "height")))
+    for n in range(1, 4):
+        assert not overlap(c.bbox(f"card{n}"), panel)
+    drawn.hide()
+    assert c.find_withtag("panel") == ()
+
+
+def test_a_long_panel_is_rebuilt_smaller_until_it_fits(drawn):
+    scales = []
+
+    def build(frame, width, h):
+        scales.append(h)
+        # taller than the strip unless built at the smallest scale
+        tk.Frame(frame, height=2000 if h > RECT.h * 0.7 else 100).pack()
+
+    drawn.show(RECT, DEFAULT_GRID, (card_spot("A", 8, 9),), panel=build)
+    assert len(scales) == 4 and scales[-1] == pytest.approx(RECT.h * 0.68)
