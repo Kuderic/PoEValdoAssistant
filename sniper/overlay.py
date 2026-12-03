@@ -864,6 +864,9 @@ class Overlay:
         # Callable[[str], str | None]: the pop-up's close key changed in the
         # panel -> error or None (the old key stays on an error)
         on_popup_key=None,
+        # Callable[[str], str | None]: the second teleport key changed in
+        # the panel ("" = none) -> error or None
+        on_second_hotkey=None,
     ):
         self._root = root
         self._bus = bus
@@ -877,6 +880,7 @@ class Overlay:
         self._muted_tiers: tuple[str, ...] = config.alerts.muted_tiers
         self._on_update_install = on_update_install
         self._on_popup_key = on_popup_key
+        self._on_second_hotkey = on_second_hotkey
         self._update: UpdateStatus | None = None
         self._jackpot_net = config.alerts.jackpot_min_net
         self._jackpot_yield = config.alerts.jackpot_min_yield
@@ -898,6 +902,7 @@ class Overlay:
         self._current_void_min_net = config.thresholds.void_min_net
         self._current_running_cost = config.thresholds.running_cost
         self._current_combo = config.hotkey.combo
+        self._second_combo = config.hotkey.secondary  # "" = none
         self._raise_on_hotkey = config.hotkey.raise_overlay
         # off: an ordinary window the game (or anything clicked) covers
         self._always_on_top = config.window.always_on_top
@@ -2464,11 +2469,15 @@ class Overlay:
         self._travel_jackpot = jackpot if self._travel_enabled else None
         self._travel_text.config(text="TRAVELING…" if pinned else "TELEPORT")
         if self._travel_enabled:
-            self._travel_key.config(text=self._current_combo)
+            self._travel_key.config(text=self._travel_keys())
             self._travel_key.pack(side="left", padx=(0, 10))
         else:
             self._travel_key.pack_forget()
         self._paint_travel(hover=False)
+
+    def _travel_keys(self) -> str:
+        """The teleport key(s) as shown on the keycap and in help."""
+        return " / ".join(c for c in (self._current_combo, self._second_combo) if c)
 
     def _paint_travel(self, hover: bool) -> None:
         if not self._travel_enabled:
@@ -4257,6 +4266,15 @@ class Overlay:
         tab("General")
         heading("Hotkey & sound")
         combo_e = field("Hotkey combo", self._current_combo, width=16, search="key travel")
+        second_e = field(
+            "Second hotkey",
+            self._second_combo,
+            width=16,
+            hint="Another key that does exactly what the hotkey does:\n"
+            "one press, one travel. Empty = none.",
+            search="key travel teleport secondary alternate extra",
+        )
+        self._hotkey_fields = (combo_e, second_e)  # for tests
         # a toggle, not a typed value: applies and saves on click
         raise_state = [self._raise_on_hotkey]
         card, r = next_row()
@@ -4764,6 +4782,15 @@ class Overlay:
             if not new_combo:
                 note.config(text="Hotkey combo must not be empty", fg=BAD)
                 return
+            new_second = second_e.get().strip()
+            if new_second:
+                second_trigger = trigger_key(new_second)
+                if second_trigger is None:
+                    note.config(text=f"Second hotkey: {new_second!r} is not a key", fg=BAD)
+                    return
+                if second_trigger == trigger_key(new_combo):
+                    note.config(text="Second hotkey must not be the hotkey's key", fg=BAD)
+                    return
             if not 0.0 <= new_volume <= 1.0:
                 note.config(text="Volume must be between 0 and 1", fg=BAD)
                 return
@@ -4801,9 +4828,24 @@ class Overlay:
                 if popup_trigger == trigger_key(new_combo):
                     note.config(text="Close pop-up key must not be the hotkey's key", fg=BAD)
                     return
+                if new_second and popup_trigger == trigger_key(new_second):
+                    note.config(text="Close pop-up key must not be the second hotkey", fg=BAD)
+                    return
+            # A changed second key comes off FIRST and goes back on LAST: it
+            # may be trading keys with the hotkey or the close key, and two
+            # live hooks on one trigger key break keyboard's removal.
+            second_changed = new_second != self._second_combo and self._on_second_hotkey
+            if second_changed:
+                self._on_second_hotkey("")
+
+            def restore_second() -> None:
+                if second_changed:  # nothing else moved: its old key is free
+                    self._on_second_hotkey(self._second_combo)
+
             if new_popup_key != self._popup_key and self._on_popup_key is not None:
                 error = self._on_popup_key(new_popup_key)
                 if error:
+                    restore_second()
                     note.config(text=error, fg=BAD)
                     return
 
@@ -4813,8 +4855,13 @@ class Overlay:
                     new_config, new_threshold, new_combo, new_flat, new_min_net, new_void_min_net
                 )
             if error:  # e.g. invalid hotkey combo - old combo stays active
+                restore_second()
                 note.config(text=error, fg=BAD)
                 return
+            second_error = self._on_second_hotkey(new_second) if second_changed else None
+            if second_changed or self._on_second_hotkey is None:
+                # failed: no second key rather than a half-hooked one
+                self._second_combo = "" if second_error else new_second
             self._scoring_config = new_config
             self._current_threshold = new_threshold
             self._current_min_net = new_min_net
@@ -4878,6 +4925,7 @@ class Overlay:
                     min_yield=new_threshold,
                     min_net=new_min_net,
                     hotkey_combo=new_combo,
+                    hotkey_secondary=self._second_combo,
                     alert_volume=new_volume,
                     running_cost=new_flat,
                     jackpot_min_net=new_jp_net,
@@ -4900,6 +4948,8 @@ class Overlay:
             pinned = len(self._price_overrides)
             pins = f"  ·  {pinned} price{'s' if pinned > 1 else ''} pinned this session"
             note.config(text="Saved ✓" + (pins if pinned else ""), fg=GOOD)
+            if second_error:
+                note.config(text=f"Second hotkey: {second_error}", fg=BAD)
 
         # settings apply + save automatically: every edit is debounced, then
         # applied live and persisted (invalid intermediate values just show
@@ -4925,6 +4975,7 @@ class Overlay:
             mjp_net_e,
             mjp_yield_e,
             combo_e,
+            second_e,
             base_e,
             vol_e,
             opacity_e,
@@ -5274,7 +5325,7 @@ class Overlay:
         return (
             "Teleport",
             "Travel to the seller's hideout, the same as pressing "
-            f"{self._current_combo}. One click or press sends exactly one travel; buy "
+            f"{self._travel_keys()}. One click or press sends exactly one travel; buy "
             "the map from Faustus when you arrive. Clicking the reward name or the "
             "numbers does the same. Only works while Path of Exile is running.",
         )

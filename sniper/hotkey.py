@@ -55,54 +55,69 @@ def _hook_combo(combo: str, on_press: Callable[[], None]) -> Callable[[], None]:
 
 
 class Hotkey:
+    """The teleport key. There can be two (the hotkey and an optional second
+    one): each is its own Hotkey with its own hook, and a press of either is
+    one user input driving one `coro_factory()` call. `slot` only names the
+    key in the logs. An empty combo hooks nothing (the second key unset);
+    the primary is never empty (config and the settings panel refuse it)."""
+
     def __init__(
         self,
         combo: str,
         loop: asyncio.AbstractEventLoop,
         coro_factory: Callable[[], Coroutine],
         poe_running: threading.Event,
+        slot: str = "primary",
     ):
-        self._combo = combo
+        self._combo = combo.strip()
         self._loop = loop
         self._coro_factory = coro_factory
         self._poe_running = poe_running
+        self._slot = slot
+        self._remove: Callable[[], None] | None = None
+        if not self._combo:
+            return
         try:
-            self._remove = _hook_combo(combo, self._on_press)
+            self._remove = _hook_combo(self._combo, self._on_press)
         except Exception as e:  # registration can fail without elevation
             raise HotkeyError(
                 f"could not register global hotkey {combo!r}: {e}. "
                 "Try running from an elevated terminal."
             ) from e
-        event("hotkey_registered", combo=combo)
+        event("hotkey_registered", combo=self._combo, slot=slot)
 
     def _on_press(self) -> None:
         """Keyboard hook thread. Keep this tiny and non-blocking."""
         if not self._poe_running.is_set():
-            event("hotkey_ignored", reason="poe_not_running", combo=self._combo)
+            event("hotkey_ignored", reason="poe_not_running", combo=self._combo, slot=self._slot)
             return
         asyncio.run_coroutine_threadsafe(self._coro_factory(), self._loop)
 
     def rebind(self, combo: str) -> str | None:
-        """Swap the hotkey combo live (settings panel). Returns an error
-        message on failure (old combo stays active), None on success."""
+        """Swap the hotkey combo live (settings panel); "" unhooks it.
+        Returns an error message on failure (old combo stays active), None
+        on success."""
         combo = combo.strip()
         if combo == self._combo:
             return None
-        try:
-            keyboard.parse_hotkey(combo)  # reject a bad name before unhooking
-        except Exception as e:
-            return f"invalid hotkey {combo!r}: {e}"
+        if combo:
+            try:
+                keyboard.parse_hotkey(combo)  # reject a bad name before unhooking
+            except Exception as e:
+                return f"invalid hotkey {combo!r}: {e}"
         # Old hook off BEFORE the new one goes on: keyboard keys its removal
         # bookkeeping by key, so two live hooks on the same trigger key (a
         # rebind from ` to ctrl+`) would break the second removal.
-        self._remove()
+        self.unregister()
         try:
-            self._remove = _hook_combo(combo, self._on_press)
+            if combo:
+                self._remove = _hook_combo(combo, self._on_press)
         except Exception as e:
-            self._remove = _hook_combo(self._combo, self._on_press)
+            if self._combo:
+                self._remove = _hook_combo(self._combo, self._on_press)
             return f"invalid hotkey {combo!r}: {e}"
         self._combo = combo
-        event("hotkey_rebound", combo=combo)
+        event("hotkey_rebound", combo=combo, slot=self._slot)
         return None
 
     @property
@@ -110,7 +125,9 @@ class Hotkey:
         return self._combo
 
     def unregister(self) -> None:
-        self._remove()
+        if self._remove is not None:
+            self._remove()
+            self._remove = None
 
 
 def trigger_key(combo: str) -> tuple | None:

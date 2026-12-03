@@ -25,6 +25,13 @@ user presses the hotkey **once** -> program sends `click_travel` for that
 listing and focuses the game window -> user completes the purchase at
 Faustus manually.
 
+An optional second teleport key (`hotkey.secondary`) is a second, separate
+hook calling the same `hotkey_pressed`: a press of either key is one user
+input and drives at most one `click_travel`. The two never share a trigger
+key (keyboard keys a hook's removal by its trigger), so when the panel moves
+them the second key comes off first and goes back on last. Logged with
+`slot: primary | secondary` on `hotkey_press` / `hotkey_noop`.
+
 ## Userscript install endpoint
 
 The websocket port also answers two plain-HTTP GETs (`server.process_http`,

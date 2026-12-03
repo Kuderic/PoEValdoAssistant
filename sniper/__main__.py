@@ -337,15 +337,17 @@ class App:
 
     # ------------------------------------------------------------ travel path
 
-    async def hotkey_pressed(self) -> None:
+    async def hotkey_pressed(self, slot: str = "primary") -> None:
         """One user press = at most one click_travel (hard ToS constraint).
-        Runs on the asyncio loop, scheduled by the keyboard hook thread."""
+        Runs on the asyncio loop, scheduled by the keyboard hook thread.
+        `slot` names the key pressed (the hotkey or the second one) for the
+        log; both do exactly the same."""
         if self.bus:
             self.bus.put(HotkeyPressed())  # overlay comes forward if set to
         alert = self.store.consume_best()
         self._push_alerts(new_alert=False)
         if alert is None:
-            event("hotkey_noop", reason="no_active_alert")
+            event("hotkey_noop", reason="no_active_alert", slot=slot)
             if self.bus:
                 self.bus.put(ClickOutcome("", False, "no active alert - press ignored"))
             return
@@ -354,6 +356,7 @@ class App:
             listing_id=alert.decision.listing.listing_id,
             key=alert.decision.key,
             net_div=round(alert.decision.net_div or 0, 2),
+            slot=slot,
         )
         await self._travel(alert)
 
@@ -808,6 +811,7 @@ def run_with_overlay(config: Config, updated_from: str | None = None) -> bool:
     """Runs until the window closes. True when it closed to install a staged
     update (the caller swaps the exe and relaunches)."""
     import tkinter as tk
+    from dataclasses import replace
 
     from sniper.config import SCORING_OVERRIDES_NAME
     from sniper.hotkey import Hotkey, HotkeyError, KeyHook, trigger_key
@@ -845,6 +849,24 @@ def run_with_overlay(config: Config, updated_from: str | None = None) -> bool:
     except HotkeyError as e:
         loop.call_soon_threadsafe(loop.stop)
         raise SystemExit(str(e)) from None
+
+    # the optional second teleport key: a press is one input, one travel, the
+    # same as the hotkey. Never shares its trigger key (keyboard keys a hook's
+    # removal by trigger); a bad one in the config runs without it.
+    def second_pressed():
+        return app.hotkey_pressed("secondary")
+
+    second_combo = config.hotkey.secondary
+    if second_combo and trigger_key(second_combo) in (None, trigger_key(hotkey.combo)):
+        event("hotkey_ignored", reason="bad_or_same_key", combo=second_combo, slot="secondary")
+        second_combo = ""
+    try:
+        second_hotkey = Hotkey(
+            second_combo, loop, second_pressed, app.watcher.running, slot="secondary"
+        )
+    except HotkeyError as e:
+        event("hotkey_ignored", reason=str(e), combo=second_combo, slot="secondary")
+        second_hotkey = Hotkey("", loop, second_pressed, app.watcher.running, slot="secondary")
 
     # UI-thread callbacks marshal into the asyncio loop; nothing UI-side
     # touches App state directly.
@@ -900,15 +922,22 @@ def run_with_overlay(config: Config, updated_from: str | None = None) -> bool:
     root = tk.Tk()
     popup_key: KeyHook | None = None  # hooked once the overlay exists
 
+    def on_second_hotkey(combo: str) -> str | None:
+        """The panel changed the second teleport key ("" = none; already
+        checked not to share the hotkey's key). Error string or None."""
+        return second_hotkey.rebind(combo)
+
     def on_popup_key(combo: str) -> str | None:
         """The panel changed the pop-up's close key (already checked not to
         share the hotkey's key). Error string or None."""
         return popup_key.rebind(combo) if popup_key is not None else None
 
+    # the overlay shows the key actually hooked (a refused one is not)
+    hooked = replace(config.hotkey, secondary=second_hotkey.combo)
     overlay = Overlay(
         root,
         bus,
-        config,
+        replace(config, hotkey=hooked),
         on_travel=on_travel,
         on_settings_change=on_settings_change,
         on_price_override=on_price_override,
@@ -918,6 +947,7 @@ def run_with_overlay(config: Config, updated_from: str | None = None) -> bool:
         overrides_path=config.state_dir / SCORING_OVERRIDES_NAME,
         on_update_install=on_update_install,
         on_popup_key=on_popup_key,
+        on_second_hotkey=on_second_hotkey,
     )
 
     def popup_key_pressed() -> None:
@@ -927,7 +957,8 @@ def run_with_overlay(config: Config, updated_from: str | None = None) -> bool:
             bus.put(PopupKeyPressed())
 
     close_key = config.popup.dismiss_key
-    if close_key and trigger_key(close_key) == trigger_key(hotkey.combo):
+    travel_keys = {trigger_key(c) for c in (hotkey.combo, second_hotkey.combo) if c}
+    if close_key and trigger_key(close_key) in travel_keys:
         event("popup_key_ignored", reason="same_as_hotkey", combo=close_key)
         close_key = ""
     try:
@@ -939,6 +970,7 @@ def run_with_overlay(config: Config, updated_from: str | None = None) -> bool:
         root.mainloop()
     finally:
         hotkey.unregister()
+        second_hotkey.unregister()
         popup_key.unregister()
         client_log.stop()
         loop.call_soon_threadsafe(loop.stop)

@@ -117,6 +117,7 @@ def save_scoring_overrides(
     path: Path,
     min_yield: float | None = None,
     hotkey_combo: str | None = None,
+    hotkey_secondary: str | None = None,
     alert_volume: float | None = None,
     running_cost: float | None = None,
     min_net: float | None = None,
@@ -154,6 +155,8 @@ def save_scoring_overrides(
         data["min_net"] = min_net
     if hotkey_combo is not None:
         data["hotkey_combo"] = hotkey_combo
+    if hotkey_secondary is not None:
+        data["hotkey_secondary"] = hotkey_secondary
     if alert_volume is not None:
         data["alert_volume"] = alert_volume
     if running_cost is not None:
@@ -199,6 +202,7 @@ def load_extra_overrides(path: Path) -> dict:
         "min_yield",
         "min_net",
         "hotkey_combo",
+        "hotkey_secondary",
         "alert_volume",
         "running_cost",
         "raise_overlay",
@@ -288,6 +292,9 @@ class AlertsConfig:
 @dataclass(frozen=True)
 class HotkeyConfig:
     combo: str = "ctrl+alt+t"
+    # an optional second key doing exactly what `combo` does (one press, one
+    # travel); empty = none. Its trigger key must differ from combo's.
+    secondary: str = ""
     consume: str = "all"  # "all" | "top"
     # bring the overlay to the front (restoring it if minimized) on every
     # press, without taking focus from the game
@@ -642,6 +649,11 @@ def load_config(
         raise ConfigError(f"hotkey.consume must be 'all' or 'top', got {hotkey.consume!r}")
     if not hotkey.combo.strip():
         raise ConfigError("hotkey.combo must not be empty")
+    if hotkey.secondary is None:  # `secondary:` left blank in the YAML
+        hotkey = replace(hotkey, secondary="")
+    if not isinstance(hotkey.secondary, str):
+        raise ConfigError(f"hotkey.secondary must be a key name or empty, got {hotkey.secondary!r}")
+    hotkey = replace(hotkey, secondary=hotkey.secondary.strip())
 
     popup = build(PopupConfig, "popup")
     if not isinstance(popup.enabled, bool):
@@ -836,6 +848,8 @@ def load_config(
         raise ConfigError(f"thresholds.void_min_net must be >= 0, got {thresholds.void_min_net}")
     if "hotkey_combo" in extra:
         hotkey = replace(hotkey, combo=str(extra["hotkey_combo"]))
+    if "hotkey_secondary" in extra:
+        hotkey = replace(hotkey, secondary=str(extra["hotkey_secondary"]).strip())
     if "raise_overlay" in extra:
         hotkey = replace(hotkey, raise_overlay=extra["raise_overlay"] is True)
     if "running_cost" in extra:

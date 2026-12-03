@@ -137,3 +137,62 @@ def test_unregister_removes_the_hook(listener, counted):
     hk.unregister()
     tap(listener, "`")
     assert calls == []
+
+
+# ------------------------------------------------- the second teleport key
+
+
+def test_a_second_key_fires_its_own_single_press(listener, counted):
+    """Each key is its own hook: one tap of either = one hand-off, and the
+    two never fire for each other."""
+    _build, calls = counted
+    running = threading.Event()
+    running.set()
+    first = Hotkey("`", object(), lambda: "first", running)
+    second = Hotkey("f5", object(), lambda: "second", running, slot="secondary")
+    tap(listener, "f5")
+    assert calls == ["second"]
+    tap(listener, "`")
+    assert calls == ["second", "first"]
+    for _ in range(3):  # held: still one press
+        send(listener, "f5", KEY_DOWN)
+    send(listener, "f5", KEY_UP)
+    assert calls == ["second", "first", "second"]
+    first.unregister()
+    second.unregister()
+
+
+def test_an_empty_second_key_hooks_nothing_until_set(listener, counted):
+    build, calls = counted
+    hk = build("")
+    assert hk.combo == ""
+    tap(listener, "`")
+    assert calls == []
+    assert hk.rebind("f5") is None
+    tap(listener, "f5")
+    assert len(calls) == 1
+    assert hk.rebind("") is None  # cleared: unhooked
+    tap(listener, "f5")
+    assert len(calls) == 1 and hk.combo == ""
+    hk.unregister()  # nothing left to remove: no error
+
+
+def test_two_keys_can_trade_places(listener, counted):
+    """The panel's order: second key off, hotkey moved, second key on -
+    never two hooks on one trigger key."""
+    _build, calls = counted
+    running = threading.Event()
+    running.set()
+    first = Hotkey("`", object(), lambda: "first", running)
+    second = Hotkey("f5", object(), lambda: "second", running, slot="secondary")
+    assert second.rebind("") is None
+    assert first.rebind("f5") is None
+    assert second.rebind("`") is None
+    tap(listener, "f5")
+    tap(listener, "`")
+    assert calls == ["first", "second"]
+    first.unregister()
+    second.unregister()
+    tap(listener, "f5")
+    tap(listener, "`")
+    assert calls == ["first", "second"]
