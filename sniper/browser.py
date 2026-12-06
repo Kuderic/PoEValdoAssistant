@@ -41,19 +41,50 @@ def chrome_path() -> str | None:
     return None
 
 
-def open_url(url: str) -> str:
+def open_url(url: str, dedicated: bool = False) -> str:
     """Open `url` in Chrome if installed, else the default browser. Returns
-    which one was used ("chrome" | "default"), for the log."""
+    which one was used ("chrome" | "default"), for the log.
+
+    `dedicated` opens it in the sniper Chrome: its own profile folder, so it
+    is a separate Chrome process that honours SNIPER_FLAGS even while the
+    normal Chrome is open. Hidden live-search tabs are otherwise throttled by
+    Chrome, which is most of the push -> fetch delay. The separate profile
+    means Tampermonkey and the trade login have to be set up there once.
+    """
     path = chrome_path()
     if path is not None:
         try:
+            args = [path]
+            if dedicated:
+                args += [f"--user-data-dir={sniper_profile_dir()}", *SNIPER_FLAGS]
+            args.append(url)
             # a running Chrome takes the URL as a new tab in its existing
             # window; this process exits immediately either way
             subprocess.Popen(
-                [path, url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True
+                args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True
             )
             return "chrome"
         except OSError:
             pass
     webbrowser.open(url)
     return "default"
+
+
+def sniper_profile_dir() -> Path:
+    """The dedicated fast-Chrome profile, kept out of the normal one."""
+    base = os.environ.get("LOCALAPPDATA")
+    return Path(base) / "ValdoSniperChrome" if base else Path.home() / ".valdo-sniper-chrome"
+
+
+# Anti-throttling flags for the dedicated profile: hidden live-search tabs
+# stay on the same schedule as the visible one, which cuts the push -> fetch
+# part of the index lag. Chrome ignores these on an already-running normal
+# instance, hence the separate --user-data-dir.
+SNIPER_FLAGS = (
+    "--disable-background-timer-throttling",
+    "--disable-renderer-backgrounding",
+    "--disable-backgrounding-occluded-windows",
+    "--disable-features=IntensiveWakeUpThrottling",
+    "--no-first-run",
+    "--no-default-browser-check",
+)

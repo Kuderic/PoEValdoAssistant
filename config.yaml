@@ -101,6 +101,14 @@ hotkey:
 window:
   always_on_top: true
 
+# Open links and live searches in a dedicated Chrome profile launched with
+# anti-throttling flags. Hidden live-search tabs then keep fetching at full
+# speed, which cuts the push -> fetch part of the latency. The separate
+# profile needs Tampermonkey and the trade login set up once. Also in the
+# gear panel (General).
+browser:
+  fast_chrome: false
+
 # The alert pop-up, for running the overlay minimized: when an alert arrives
 # while it is minimized, it comes back (without taking focus from the game)
 # showing only its alert card, see-through. The teleport hotkey opens the
@@ -112,6 +120,45 @@ popup:
   # a global key that acts only while the pop-up is showing; it still
   # reaches the game. Empty = no key (use the window's minimize button).
   dismiss_key: esc
+
+# OPT-IN AUTOMATION - OFF BY DEFAULT. Everything else in this app follows
+# "one user input = one server action": the Travel click fires only on your
+# hotkey press or an overlay click. Turn `enabled` on and the app also travels
+# BY ITSELF when an alert matches the EV bar or one of the ticked tiers, and
+# (with `buy`) clicks the item's cell once in Faustus' Merchant window after
+# the hideout loads. That is automated interaction with the game; only enable
+# it if you understand and accept the risk. The panel (Alerts tab) edits all
+# of this live and saves it to scoring_overrides.yaml.
+auto_travel:
+  enabled: false
+  # An alert auto-travels when EITHER rule matches:
+  # - its tier is in this list (normal, jackpot, super, mega), or
+  # - its EV is at least min_ev (0 = the EV rule is off).
+  # Ticking no tier and leaving min_ev at 0 means nothing auto-travels.
+  tiers: [jackpot, super, mega]
+  min_ev: 0
+  # Non-Valdo live-search hits have no EV and no tier; they only auto-travel
+  # when this is on (every hit, since your search is the filter).
+  include_generic: false
+  # Safety brake: at most one automatic travel per this many seconds.
+  cooldown_s: 8
+  # Wait this long after detection before clicking Travel. A better alert
+  # arriving inside the delay replaces this one.
+  delay_s: 0.5
+  # Also buy: Ctrl+left-click the item's cell in Faustus' Merchant window.
+  # Uses the shop marker's calibrated grid and needs PoE's client log
+  # (LatestClient.txt) to know the hideout has loaded. The click repeats
+  # while it is buying; it never confirms or retries a purchase.
+  buy: false
+  # Wait after the hideout load starts before clicking (the loading screen is
+  # about a second). Values below 1.5 are treated as 1.5: an earlier click
+  # lands on the loading screen.
+  buy_delay_s: 3
+  # While buying, repeat the Ctrl+left click every this many seconds.
+  buy_click_interval_s: 0.5
+  # Counted from the FIRST click: keep clicking for this long, then type
+  # /hideout to return to your own hideout. 0 = one click and no return.
+  return_after_s: 8
 
 ninja:
   enabled: true
@@ -579,6 +626,6 @@ logging:
 # source (start.bat), it only tells you a new version is out.
 updates:
   enabled: true
-  repo: Kuderic/PoEValdoAssistant
+  repo: andrewli8/PoEValdoAssistant
   check_interval_hours: 0.25  # every 15 min (min 0.1); one small ETag request, an unchanged answer is free
   auto_download: true   # false: only announce new versions

@@ -11,7 +11,7 @@ from sniper import overlay as overlay_mod
 from sniper.bus import Bus, ClickOutcome, UpdateStatus
 from sniper.overlay import Overlay, _update_banner
 
-URL = "https://github.com/Kuderic/PoEValdoAssistant/releases/tag/v9.0.0"
+URL = "https://github.com/andrewli8/PoEValdoAssistant/releases/tag/v9.0.0"
 
 
 @pytest.fixture

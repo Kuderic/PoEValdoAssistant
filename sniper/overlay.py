@@ -18,7 +18,7 @@ import threading
 import time
 import tkinter as tk
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from tkinter import font as tkfont
 
 from sniper import __version__, browser, paths, presets
@@ -27,6 +27,7 @@ from sniper.alerts import AlertView, alert_sound
 from sniper.bus import (
     AlertsChanged,
     AreaEntered,
+    AutoAction,
     Bus,
     ClickOutcome,
     ClientLogStatus,
@@ -42,7 +43,13 @@ from sniper.bus import (
     UpdateStatus,
     WarmupStatus,
 )
-from sniper.config import ALERT_TIERS, POPUP_MIN_OPACITY, Config
+from sniper.config import (
+    ALERT_TIERS,
+    POPUP_MIN_OPACITY,
+    AutoTravelConfig,
+    Config,
+    auto_travel_to_mapping,
+)
 from sniper.gamewindow import (
     game_client_rect,
     minimize_without_focus,
@@ -867,6 +874,8 @@ class Overlay:
         on_jackpot_change=None,
         # Callable[[tuple[str, ...]], None]: the alert tiers switched off
         on_muted_tiers=None,
+        # Callable[[AutoTravelConfig], None]: opt-in automatic travel/buy
+        on_auto_change=None,
         overrides_path=None,  # Path for scoring_overrides.yaml persistence
         # Callable[[], None]: update pill clicked with an update staged
         on_update_install=None,
@@ -886,7 +895,9 @@ class Overlay:
         self._on_price_recheck = on_price_recheck
         self._on_jackpot_change = on_jackpot_change
         self._on_muted_tiers = on_muted_tiers
+        self._on_auto_change = on_auto_change
         self._muted_tiers: tuple[str, ...] = config.alerts.muted_tiers
+        self._auto: AutoTravelConfig = config.auto_travel
         self._on_update_install = on_update_install
         self._on_popup_key = on_popup_key
         self._on_second_hotkey = on_second_hotkey
@@ -915,6 +926,8 @@ class Overlay:
         self._raise_on_hotkey = config.hotkey.raise_overlay
         # off: an ordinary window the game (or anything clicked) covers
         self._always_on_top = config.window.always_on_top
+        # true: links/live searches open in the dedicated fast-Chrome profile
+        self._fast_chrome = config.browser.fast_chrome
         # Alert pop-up (config.popup): an alert arriving while this window is
         # minimized brings it back without focus, cropped to its alert card
         # and see-through. The teleport hotkey (or a travel, or a click on
@@ -1855,6 +1868,16 @@ class Overlay:
                 self._popup_expand("hotkey")
             elif isinstance(ev, PopupKeyPressed):
                 self._popup_dismiss("key")
+            elif isinstance(ev, AutoAction):
+                if ev.text:
+                    fg = (
+                        GOOD
+                        if ev.kind in ("scheduled", "travel", "buying", "armed", "buy")
+                        else WARN
+                        if ev.kind == "skip"
+                        else BAD
+                    )
+                    self._status_line.config(text=ev.text, fg=fg)
             elif isinstance(ev, GameStatus):
                 self._game_label.config(
                     text="PoE running" if ev.running else "PoE not running",
@@ -3420,7 +3443,11 @@ class Overlay:
     def _open_link(self, url: str) -> None:
         """In Chrome, where the live searches and Tampermonkey are - never
         just the Windows default browser (see sniper/browser.py)."""
-        event("open_link", url=url, browser=browser.open_url(url))
+        event(
+            "open_link",
+            url=url,
+            browser=browser.open_url(url, dedicated=self._fast_chrome),
+        )
 
     # -------------------------------------------------------- search presets
 
@@ -3826,10 +3853,10 @@ class Overlay:
     def _open_tuning(self) -> None:
         """⚙ panel: every setting, in four tabs of titled cards.
 
-        Alerts       when to alert, jackpot bars
+        Alerts       when to alert, jackpot bars, auto travel & buy
         Map scoring  failure risks, deadly pairings, difficulty rules
         Searches     live-search presets, reward price pins
-        General      hotkey & sound, alert pop-up, shop marker, files
+        General      hotkey & sound, fast Chrome, alert pop-up, shop marker, files
 
         The search box looks through every tab at once: matching rows show
         in their cards, each card titled with the tab it lives on. Every
@@ -4115,6 +4142,172 @@ class Overlay:
         )
         end_card()
 
+        # Opt-in automation: travel by itself, and optionally click the item
+        # at Faustus. Off by default; the app's normal posture stays one user
+        # input = one server action.
+        heading("Auto travel & buy")
+        auto_state = [self._auto.enabled]
+        card, r = next_row()
+        auto_hint = (
+            "Opt-in automation, off by default. This is the master switch:\n"
+            "while it is off nothing travels by itself, even with tiers ticked.\n"
+            "Ticking a tier or turning Buy on below also turns it on."
+        )
+        auto_name = row_label(card, r, "Enable auto travel (master)", auto_hint)
+        auto_btn = tk.Label(card, bg=BOX, font=self._font("ui", 9), padx=8, cursor="hand2")
+
+        def show_auto_toggle() -> None:
+            on = auto_state[0]
+            auto_btn.config(text="☑ On" if on else "☐ Off", fg=GOOD if on else DIM)
+            auto_status.config(
+                text=(
+                    "ON: matching alerts travel without a key press."
+                    if on
+                    else "OFF: nothing travels by itself. Turn this on "
+                    "(or tick a tier / Buy below)."
+                ),
+                fg=GOOD if on else BAD,
+            )
+
+        def toggle_auto(_event=None) -> None:
+            auto_state[0] = not auto_state[0]
+            show_auto_toggle()
+            collect(save=True)
+
+        auto_btn.bind("<Button-1>", toggle_auto)
+        auto_btn.grid(row=r, column=1, columnspan=2, padx=(2, 12), pady=2, sticky="w")
+        self._auto_toggle = (auto_btn, toggle_auto)  # for tests
+        sections[-1]["rows"].append(
+            (
+                f"auto travel {auto_hint} automation automatic master switch".casefold(),
+                [auto_name, auto_btn],
+            )
+        )
+        card, r = next_row()
+        auto_status = tk.Label(
+            card,
+            text="",
+            bg=SURFACE,
+            font=self._font("ui", 8),
+            anchor="w",
+            justify="left",
+        )
+        auto_status.grid(row=r, column=0, columnspan=3, sticky="w", padx=12, pady=(0, 2))
+        sections[-1]["rows"].append(("auto travel status off on", [auto_status]))
+        show_auto_toggle()
+        auto_tier_btns: dict[str, tk.Label] = {}
+        auto_tiers_hint = (
+            "Tiers that auto-travel even when the EV bar below is not met.\n"
+            "Ticking none leaves the EV bar in sole charge."
+        )
+
+        def show_auto_tiers() -> None:
+            for tier, btn in auto_tier_btns.items():
+                on = tier in self._auto.tiers
+                btn.config(text=("☑ " if on else "☐ ") + TIER_NAMES[tier], fg=GOOD if on else DIM)
+
+        def toggle_auto_tier(tier: str) -> None:
+            before = set(self._auto.tiers)
+            tiers = before ^ {tier}
+            self._auto = replace(self._auto, tiers=tuple(t for t in ALERT_TIERS if t in tiers))
+            if tiers - before and not auto_state[0]:
+                auto_state[0] = True  # ticking a tier is a request to use it
+                show_auto_toggle()
+            show_auto_tiers()
+            collect(save=True)
+
+        card, r = next_row()
+        auto_tiers_name = row_label(card, r, "Auto travel tiers", auto_tiers_hint)
+        auto_tiers_box = tk.Frame(card, bg=SURFACE)
+        auto_tiers_box.grid(row=r, column=1, columnspan=2, padx=(2, 12), pady=2, sticky="w")
+        for i, tier in enumerate(ALERT_TIERS):
+            btn = tk.Label(auto_tiers_box, bg=BOX, font=self._font("ui", 9), padx=6, cursor="hand2")
+            btn.grid(row=i // 2, column=i % 2, padx=(0, 4), pady=(0, 3), sticky="w")
+            btn.bind("<Button-1>", lambda e, t=tier: toggle_auto_tier(t))
+            auto_tier_btns[tier] = btn
+        show_auto_tiers()
+        self._auto_tier_toggles = (auto_tier_btns, toggle_auto_tier)  # for tests
+        sections[-1]["rows"].append(
+            (
+                f"auto travel tiers {auto_tiers_hint} normal jackpot super mega".casefold(),
+                [auto_tiers_name, auto_tiers_box],
+            )
+        )
+        auto_min_ev_e = field(
+            "Auto travel at EV ≥",
+            _fmt(self._auto.min_ev),
+            hint="Divines. 0 turns the EV rule off, leaving the ticked tiers\n"
+            "in charge. An alert matching EITHER rule travels by itself.",
+            search="auto travel ev threshold automatic minimum",
+        )
+        auto_cooldown_e = field(
+            "Auto travel cooldown (s)",
+            _fmt(self._auto.cooldown_s),
+            hint="At most one automatic travel per this many seconds, however\n"
+            "many listings arrive. A safety brake, not a queue.",
+            search="auto travel cooldown rate limit automatic",
+        )
+        auto_buy_state = [self._auto.buy]
+        card, r = next_row()
+        auto_buy_hint = (
+            "After an automatic travel, Ctrl+left-click the item's cell in\n"
+            "Faustus' Merchant window. It repeats every interval for the\n"
+            "configured time, then types /hideout. Uses the Shop marker's\n"
+            "calibrated grid and needs PoE's client log."
+        )
+        auto_buy_name = row_label(card, r, "Buy at Faustus after auto travel", auto_buy_hint)
+        auto_buy_btn = tk.Label(card, bg=BOX, font=self._font("ui", 9), padx=8, cursor="hand2")
+
+        def show_auto_buy_toggle() -> None:
+            on = auto_buy_state[0]
+            auto_buy_btn.config(text="☑ On" if on else "☐ Off", fg=GOOD if on else DIM)
+
+        def toggle_auto_buy(_event=None) -> None:
+            auto_buy_state[0] = not auto_buy_state[0]
+            if auto_buy_state[0] and not auto_state[0]:
+                auto_state[0] = True  # buying implies travelling
+                show_auto_toggle()
+            show_auto_buy_toggle()
+            collect(save=True)
+
+        show_auto_buy_toggle()
+        auto_buy_btn.bind("<Button-1>", toggle_auto_buy)
+        auto_buy_btn.grid(row=r, column=1, columnspan=2, padx=(2, 12), pady=2, sticky="w")
+        self._auto_buy_toggle = (auto_buy_btn, toggle_auto_buy)  # for tests
+        sections[-1]["rows"].append(
+            (
+                f"buy at faustus after auto travel {auto_buy_hint} purchase".casefold(),
+                [auto_buy_name, auto_buy_btn],
+            )
+        )
+        auto_buy_delay_e = field(
+            "Auto buy delay (s)",
+            _fmt(self._auto.buy_delay_s),
+            hint="Wait after the hideout starts loading before clicking its\n"
+            "cell. The loading screen is about a second; 0 is treated as 1.5.\n"
+            "3 (the default) is safer.",
+            search="auto buy delay purchase hideout loading",
+        )
+        auto_buy_interval_e = field(
+            "Auto buy click interval (s)",
+            _fmt(self._auto.buy_click_interval_s),
+            hint="How often the Ctrl+left click repeats while buying.\n"
+            "0.5 = twice a second. Minimum 0.1.",
+            search="auto buy click interval spam repeat frequency",
+        )
+        auto_return_after_e = field(
+            "Return to hideout after (s)",
+            _fmt(self._auto.return_after_s),
+            hint="Counted from the FIRST click: keep clicking this long, then\n"
+            "type /hideout. 0 = one click and no return.",
+            search="auto return hideout /hideout seconds",
+        )
+        caption(
+            "Opt-in automation: it can travel, spam Ctrl+click and type\n"
+            "/hideout in the game without you. All of it is off by default."
+        )
+        end_card()
+
         # Jackpots: a 2x2 grid (tier x bar) - the same two bars per tier,
         # so they read as a table rather than four unrelated rows
         heading("Jackpots")
@@ -4350,6 +4543,39 @@ class Overlay:
             (
                 f"always on top {top_hint} window behind topmost front".casefold(),
                 [top_name, top_btn],
+            )
+        )
+        # Dedicated Chrome profile with anti-throttling flags: the biggest
+        # controllable part of a hidden live-search tab's delay.
+        fast_state = [self._fast_chrome]
+        card, r = next_row()
+        fast_hint = (
+            "Open links and live searches in a dedicated Chrome profile\n"
+            "launched with anti-throttling flags. Hidden trade tabs then fetch\n"
+            "at full speed, which lowers the push-to-fetch part of the\n"
+            "latency. The separate profile needs Tampermonkey and the trade\n"
+            "login set up once; it opens the next time a link is clicked."
+        )
+        fast_name = row_label(card, r, "Fast Chrome (separate profile)", fast_hint)
+        fast_btn = tk.Label(card, bg=BOX, font=self._font("ui", 9), padx=8, cursor="hand2")
+
+        def show_fast() -> None:
+            on = fast_state[0]
+            fast_btn.config(text="☑ On" if on else "☐ Off", fg=GOOD if on else DIM)
+
+        def toggle_fast(_event=None) -> None:
+            fast_state[0] = not fast_state[0]
+            show_fast()
+            collect(save=True)
+
+        show_fast()
+        fast_btn.bind("<Button-1>", toggle_fast)
+        fast_btn.grid(row=r, column=1, columnspan=2, padx=(2, 12), pady=2, sticky="w")
+        self._fast_toggle = (fast_btn, toggle_fast)  # for tests
+        sections[-1]["rows"].append(
+            (
+                f"fast chrome {fast_hint} browser profile latency flags".casefold(),
+                [fast_name, fast_btn],
             )
         )
         vol_e = field("Alert volume (0 - 1)", _fmt(self._volume), search="sound")
@@ -4734,8 +4960,6 @@ class Overlay:
         search_e.focus_set()
 
         def collect(save: bool) -> None:
-            from dataclasses import replace
-
             from sniper.config import ModScoringConfig, save_scoring_overrides
 
             base_labels = {r.label for r in base_rules}
@@ -4779,6 +5003,11 @@ class Overlay:
                 new_mjp_net = float(mjp_net_e.get())
                 new_mjp_yield = float(mjp_yield_e.get())
                 new_opacity = float(opacity_e.get()) / 100
+                new_auto_min_ev = float(auto_min_ev_e.get())
+                new_auto_cooldown = float(auto_cooldown_e.get())
+                new_auto_buy_delay = float(auto_buy_delay_e.get())
+                new_auto_buy_interval = float(auto_buy_interval_e.get())
+                new_auto_return_after = float(auto_return_after_e.get())
                 # start from the pins already in force: a reward whose live
                 # search opened after this panel did has no row here, and
                 # must not be silently un-pinned by an unrelated edit
@@ -4837,6 +5066,21 @@ class Overlay:
                     text=f"Pop-up opacity must be {POPUP_MIN_OPACITY * 100:.0f}-100", fg=BAD
                 )
                 return
+            if new_auto_min_ev < 0:
+                note.config(text="Auto travel EV must be >= 0", fg=BAD)
+                return
+            if new_auto_cooldown < 0:
+                note.config(text="Auto travel cooldown must be >= 0", fg=BAD)
+                return
+            if not 0.0 <= new_auto_buy_delay <= 30.0:
+                note.config(text="Auto buy delay must be 0-30 seconds", fg=BAD)
+                return
+            if not 0.1 <= new_auto_buy_interval <= 5.0:
+                note.config(text="Auto buy click interval must be 0.1-5 seconds", fg=BAD)
+                return
+            if not 0.0 <= new_auto_return_after <= 60.0:
+                note.config(text="Return to hideout must be 0-60 seconds", fg=BAD)
+                return
             new_popup_key = popup_key_e.get().strip()
             if new_popup_key:
                 popup_trigger = trigger_key(new_popup_key)
@@ -4888,7 +5132,22 @@ class Overlay:
             self._current_combo = new_combo
             self._raise_on_hotkey = raise_state[0]
             self._set_always_on_top(top_state[0])
+            self._fast_chrome = fast_state[0]
             self._set_popup(popup_state[0], new_opacity, new_popup_key)
+            new_auto = replace(
+                self._auto,
+                enabled=auto_state[0],
+                buy=auto_buy_state[0],
+                min_ev=new_auto_min_ev,
+                cooldown_s=new_auto_cooldown,
+                buy_delay_s=new_auto_buy_delay,
+                buy_click_interval_s=new_auto_buy_interval,
+                return_after_s=new_auto_return_after,
+            )
+            if new_auto != self._auto:
+                self._auto = new_auto
+                if self._on_auto_change is not None:
+                    self._on_auto_change(new_auto)
             bars = (
                 new_jp_net,
                 new_jp_yield,
@@ -4960,6 +5219,8 @@ class Overlay:
                     popup_opacity=new_opacity,
                     popup_key=new_popup_key,
                     always_on_top=top_state[0],
+                    fast_chrome=fast_state[0],
+                    auto_travel=auto_travel_to_mapping(new_auto),
                 )
             # never claim a pinned price was saved: it lives for this session
             # only, and "Saved" would read as a promise the app does not keep
@@ -4998,6 +5259,11 @@ class Overlay:
             vol_e,
             opacity_e,
             popup_key_e,
+            auto_min_ev_e,
+            auto_cooldown_e,
+            auto_buy_delay_e,
+            auto_buy_interval_e,
+            auto_return_after_e,
             *entries.values(),
             *pair_entries.values(),
             *risk_entries.values(),

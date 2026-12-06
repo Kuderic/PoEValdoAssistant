@@ -78,7 +78,10 @@ def overlay(monkeypatch):
         pytest.skip("no display")
     root.withdraw()
     opened: list[str] = []
-    monkeypatch.setattr("sniper.overlay.browser.open_url", lambda url: opened.append(url) or "x")
+    monkeypatch.setattr(
+        "sniper.overlay.browser.open_url",
+        lambda url, dedicated=False: opened.append(url) or "x",
+    )
     monkeypatch.setattr(presets, "TAB_GAP_MS", 0)
     bus = Bus()
     # "auto": the league comes from poe.ninja's PriceStatus, as shipped

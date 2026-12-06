@@ -50,6 +50,18 @@ class HotkeyPressed:
 
 
 @dataclass(frozen=True)
+class AutoAction:
+    """The opt-in automation did something (or skipped something). `kind` is
+    one of scheduled | travel | buying | buy | armed | skip | error; `text`
+    is the one line the overlay's status strip shows."""
+
+    kind: str
+    listing_id: str = ""
+    key: str = ""
+    text: str = ""
+
+
+@dataclass(frozen=True)
 class PopupKeyPressed:
     """The alert pop-up's dismiss key was pressed while the pop-up showed
     (sniper.hotkey.KeyHook): minimize it again. A local action only."""
@@ -191,6 +203,7 @@ UiEvent = (
     | PricingHealth
     | AreaEntered
     | ClientLogStatus
+    | AutoAction
 )
 
 

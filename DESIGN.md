@@ -25,12 +25,10 @@ user presses the hotkey **once** -> program sends `click_travel` for that
 listing and focuses the game window -> user completes the purchase at
 Faustus manually.
 
-An optional second teleport key (`hotkey.secondary`) is a second, separate
-hook calling the same `hotkey_pressed`: a press of either key is one user
-input and drives at most one `click_travel`. The two never share a trigger
-key (keyboard keys a hook's removal by its trigger), so when the panel moves
-them the second key comes off first and goes back on last. Logged with
-`slot: primary | secondary` on `hotkey_press` / `hotkey_noop`.
+The optional, off-by-default `auto_travel` path (see "Automatic travel and
+purchase (opt-in)") reuses the same `click_travel` and adds a self-scheduled
+travel plus an optional single click at Faustus. It is the app's only
+documented exception to the flow above.
 
 Any of the keys (hotkey, second hotkey, pop-up close key) may be a mouse
 button: `mouse3` (middle), `mouse4`, `mouse5`, optionally with
@@ -733,6 +731,61 @@ listing can still be judged after its alert has gone.
   the user's own Refresh click makes. The hotkey never re-travels: it only
   ever takes live alerts.
 
+## Automatic travel and purchase (opt-in)
+
+`config.auto_travel` (`AutoTravelConfig`) is the one deliberate exception to
+the default one-input-one-action posture. It is off by default and confined
+to its own config section; with it off, the app behaves exactly as before.
+
+Flow (`App._schedule_auto` → `_auto_travel_after` → `_travel(auto=True)`):
+
+1. A newly inserted alert is checked before anything else can consume it.
+   It must be a live `alert` (not muted, not below threshold/blocked) and
+   match either rule: its tier is in `AutoTravelConfig.tiers`, or
+   `net_div >= min_ev` (when `min_ev > 0`). Non-Valdo hits have no EV and
+   are not a tier, so they require `include_generic: true`.
+2. The game must be detected running, and at most one completed travel per
+   `cooldown_s`. A short `delay_s` lets another alert preempt the queued one:
+   priority is (tier, EV per 100 difficulty), and the better candidate
+   cancels the pending task.
+3. On firing, the listing is consumed exactly as a hotkey press consumes it
+   (`AlertStore.consume`), the overlay is pushed, and `_travel(auto=True)`
+   sends one `click_travel` over the exact tab connection. There is no
+   retry: a failure returns the app to normal alerting. The travel also
+   focuses PoE exactly as the hotkey path does.
+4. With `buy`, an automatic travel arms `PendingPurchase` (listing, seller,
+   stash cell, deadline of `PURCHASE_ARM_S` = 20s). `AreaEntered` from
+   `clientlog` schedules the click only when the area id contains
+   "Hideout" (all player hideouts do, e.g. `HideoutTemplarLab`), then waits
+   at least `BUY_MIN_DELAY_S` (1.5s; `buy_delay_s` defaults to 3) for the
+   loading screen and starts a **Ctrl+left-click loop** on the cell's
+   centre. The Ctrl modifier is what completes a Merchant's Tab purchase
+   (the same as a vendor buy); a plain click only opens the item. The loop
+   clicks at 0, `buy_click_interval_s` (0.5), 2×… until `return_after_s`
+   (8s) from the first click, capped at `MAX_AUTO_BUY_CLICKS` (200), then
+   focuses the game and types `/hideout` + Enter. `return_after_s: 0` means
+   one click and no return; disabling the feature mid-loop stops both. The
+   coordinates come from `shopgrid.cell_box` in the game's physical pixels,
+   mapped through `GameRect.to_tk` into the process's screen coordinates
+   (`auto.cell_click_screen`). A failed travel
+   (`item_no_longer_available`, `row_gone`) cancels the armed purchase and
+   the running loop.
+5. Every step logs a structured event (`auto_travel_scheduled`,
+   `auto_travel`, `auto_buy_armed`, `auto_buy_scheduled`, `auto_buy`,
+   `auto_buy_skipped`, `auto_travel_skipped`), and the overlay's status line
+   shows one `AutoAction` line per step. The panel (Alerts → Auto travel &
+   buy) edits the config live and persists it under `auto_travel` in
+   `scoring_overrides.yaml`.
+
+Deliberate limits: the click loop is capped at 200 clicks, there is no
+retry after a failure, no purchase confirmation, and no click while PoE is
+not running or not focused (each click re-focuses first). A delay below 1.5s
+is clamped because the area-load line is written about a second before the
+zone is usable. The auto-buy path needs the client log and the calibrated
+shop grid; without either, the travel still happens and the purchase is
+skipped with a logged reason. `/hideout` is typed through `VkKeyScanW`, so
+the command respects the active keyboard layout.
+
 ## Hotkey and focus path
 
 - `keyboard` registers one global hotkey (default in `config.yaml`). The
@@ -845,7 +898,9 @@ After a travel lands, the item's cell (`listing.stash {name, x, y}`) is
 outlined over the game while the seller's hideout loads, so it can be
 clicked in Faustus' Merchant window at once. Draw-only: the marker never
 clicks, sends input or reads the game's memory, so the one-press-one-action
-rule is untouched.
+rule is untouched. The opt-in automatic purchase (see "Automatic travel and
+purchase") reuses the same grid geometry, but it is a separate path and
+only runs with `auto_travel.buy` on.
 
 - **Which items**: the marker belongs to one seller, since their hideout
   is where the travel goes. `spots[0]` is the item traveled to; the

@@ -9,11 +9,12 @@ no whispers, you complete the purchase manually at Faustus.
 
 <img src="docs/overlay-alert.png" alt="Valdo Sniper overlay: an Emperor's Mastery map alerting at +48 divine EV and score +45.5, with its difficulty-scored mods, a deadly-pairing warning, two runner-up alerts, and the live feed of recent listings" width="420">
 
-**Trade etiquette / ToS stance (non-negotiable, see CLAUDE.md):** one user
-input = one server action. The Travel click fires only in direct response to
-your hotkey press or overlay click — never on detection, never queued, never
-retried. Listings come from the browser's live-search push, never from
-polling the trade API.
+**Trade etiquette / ToS stance:** by default, one user input = one server
+action. The Travel click fires only in direct response to your hotkey press
+or overlay click — never on detection, never queued, never retried. Listings
+come from the browser's live-search push, never from polling the trade API.
+The one deliberate exception is the **opt-in** [`auto_travel`](#automatic-travel-and-purchase-opt-in)
+section, which is off by default.
 
 ---
 
@@ -161,10 +162,10 @@ risk step aside for a more specific one, which is how plain Ultimatum (10%),
 Ultimatum with less damage or delirium (25%) and Ultimatum with a fatal timer
 (80%) avoid stacking.
 
-**The ⚙ panel is in four tabs**: *Alerts* (alert and jackpot bars), *Map
-scoring* (failure risks, deadly pairings, difficulty rules), *Searches*
-(live-search presets, reward price pins) and *General* (hotkey, sound,
-files). Every change applies and saves as you type. The **search box** at
+**The ⚙ panel is in four tabs**: *Alerts* (alert and jackpot bars, auto
+travel & buy), *Map scoring* (failure risks, deadly pairings, difficulty
+rules), *Searches* (live-search presets, reward price pins) and *General*
+(hotkey, sound, fast Chrome, files). Every change applies and saves as you type. The **search box** at
 the top looks through all four tabs at once: type part of a mod or setting
 name (`ghost`, `jackpot`) to see just those rows, or a section name (`risk`,
 `pairing`) to see all of it; each result says which tab it lives on. Esc
@@ -176,8 +177,12 @@ clears it. Difficulty rules are listed alphabetically.
 
 You need Windows, Chrome and Path of Exile. About five minutes:
 
+For a ready-made Windows installer or portable zip from this fork, see
+[SETUP.md](SETUP.md) and the
+[latest Windows build](https://github.com/andrewli8/PoEValdoAssistant/releases/tag/build-latest).
+
 1. **Download `ValdoSniper.exe`** from the
-   [latest release](https://github.com/Kuderic/PoEValdoAssistant/releases/latest).
+   [latest release](https://github.com/andrewli8/PoEValdoAssistant/releases/latest).
    Nothing else to install: no Python, no setup.
 2. **Put it anywhere you can write to**, `Downloads` included (just not
    `Program Files`: it updates itself in place). Your settings, price cache
@@ -275,7 +280,7 @@ For development, or if you'd rather not run an exe:
    [python.org](https://www.python.org/downloads/) (tick *"Add python.exe to
    PATH"*), or `winget install -e --id Python.Python.3.12`.
 2. Get this folder: *Code → Download ZIP*, or
-   `git clone https://github.com/Kuderic/PoEValdoAssistant.git`.
+   `git clone https://github.com/andrewli8/PoEValdoAssistant.git`.
 3. Double-click **`start.bat`**. The first run sets up a private Python
    environment (about 20 seconds); after that it starts instantly.
 
@@ -430,6 +435,55 @@ Alert pop-up**.
 tab refreshes that listing — the site locks a used Travel button until then
 — and clicks Travel once. Each click is one travel; nothing repeats on its
 own.
+
+### Automatic travel and purchase (opt-in)
+
+`auto_travel` lets the app act **without a hotkey press**: a matching alert
+is travelled to by itself and, optionally, the item is bought at Faustus.
+It is **off by default** and is the one deliberate exception to the app's
+one-input-one-action rule — enable it only if you understand the trade-off.
+
+```yaml
+auto_travel:
+  enabled: true
+  tiers: [jackpot, super, mega]   # category rule
+  min_ev: 40                      # or EV rule, in divines (0 = off)
+  cooldown_s: 8
+  buy: true                       # click the item's cell at Faustus
+  buy_delay_s: 3
+```
+
+- **Two rules, either one triggers**: the alert's tier is in `tiers`, or its
+  EV is at least `min_ev`. Both are editable in **⚙ Settings → Alerts →
+  Auto travel & buy**. `normal`, `jackpot`, `super` and `mega` are the tier
+  names. **Nothing travels while the master `enabled` switch is off** — the
+  card shows `ON`/`OFF` next to it. Ticking a tier or turning Buy on also
+  turns the master on.
+- **One at a time, with a brake.** `cooldown_s` allows at most one automatic
+  travel per interval. A better alert (higher tier, then higher score)
+  arriving during the short `delay_s` replaces the one still queued.
+- **Buying** waits for PoE's client log to report the seller's hideout, waits
+  `buy_delay_s` for the loading screen, then **spams Ctrl+left-click** on the
+  item's cell every `buy_click_interval_s` (0.5s by default). It keeps
+  clicking for `return_after_s` (8s by default) counted from the first click,
+  then opens chat and types **`/hideout`** to return. Set `return_after_s: 0`
+  for one click and no return. It uses the calibrated Shop marker grid
+  (⚙ → General → Shop marker), so calibrate it first, and run PoE in
+  windowed/borderless mode. `buy_delay_s` below 1.5 is treated as 1.5, because
+  the area-load line arrives about a second before the zone is usable. There
+  is no retry and no second confirmation dialog. Because the click repeats,
+  keep the grid calibrated and the return time short: if the shop grid moves
+  under the cursor, a later click can land on a different item.
+- **Non-Valdo live searches** have no EV and no tier, so they only auto-travel
+  when `include_generic: true` (every hit).
+- **Saving:** the panel writes these values to `scoring_overrides.yaml`; they
+  survive restarts and win over `config.yaml`.
+- **Every action is logged**: `auto_travel_scheduled`, `auto_travel`,
+  `auto_buy_armed`, `auto_buy_scheduled`, `auto_buy` (with `ok` and the click
+  coordinates), plus the `auto_*_skipped` reasons.
+
+Only the auto-travel path can click or type without you. The hotkey, the
+overlay clicks and every other rule are unchanged.
 
 **Shop marker:** once a travel lands, the item's cell is outlined over the
 game as the seller's hideout loads, so you can click it the moment the shop
@@ -665,6 +719,12 @@ them when you know better than the market average, e.g. right after a patch.
 | `shop_overlay.enabled` / `.seconds` | Outline the item in Faustus' shop after a travel (on) / for how long (60s). Toggle and calibration also in ⚙ Settings → General |
 | `shop_overlay.panel` | `true` (default): with the marker, the map's alert card and mods right of the Merchant window until you click the item's box. Also a toggle in ⚙ Settings → General |
 | `shop_overlay.grid` / `.client_log` | The Merchant grid measured at some resolution (default: 2560×1440) / PoE's log path when it isn't found automatically |
+| `auto_travel.enabled` / `.tiers` / `.min_ev` | Opt-in automatic travel (off): category rule (normal/jackpot/super/mega) and/or EV bar in divines. Also in ⚙ Settings → Alerts |
+| `auto_travel.cooldown_s` / `.delay_s` | One automatic travel per cooldown (8s) / pause before its Travel click (0.5s) |
+| `auto_travel.buy` / `.buy_delay_s` | Ctrl+left-click the item's cell at Faustus after the hideout loads (off) / how long to wait first (3s; below 1.5 is treated as 1.5) |
+| `auto_travel.buy_click_interval_s` | How often the buy Ctrl+left-click repeats (0.5s; minimum 0.1) |
+| `auto_travel.return_after_s` | Keep clicking this long after the first click, then type `/hideout` (8s; 0 = one click, no return) |
+| `auto_travel.include_generic` | Let non-Valdo live-search hits auto-travel too (off) |
 | `alerts.expiry_seconds` | How long an alert stays travel-able (16) |
 | `alerts.volume` | 0.0–1.0, also in the ⚙ panel |
 | `alerts.sound_style` | `short`: built-in 0.1–0.2 s blips. `jingle` (default): soft 0.35–0.4 s chimes. Jackpots get a ~1 s fanfare in each (bright / chimed / the Windows alarm). `windows`: the longer Windows sounds. Also in ⚙ Settings → General. Your own `.wav` settings win either way |
@@ -674,6 +734,8 @@ them when you know better than the market average, e.g. right after a patch.
 | `alerts.mega_jackpot_min_net` / `mega_jackpot_min_yield` / `mega_jackpot_sound` | Super mega jackpot bars (40 / 20), also in the ⚙ panel / its own .wav |
 | `trade_pricing.cache_max_age_minutes` | How stale a restored price may be (720) |
 | `updates.auto_download` / `enabled` | Download new releases in the background (on) / check for them at all (on) |
+| `updates.repo` | GitHub repository releases are checked against (`andrewli8/PoEValdoAssistant`) |
+| `browser.fast_chrome` | Open links/live searches in the dedicated anti-throttled Chrome profile (off; needs Tampermonkey + trade login there). Also in ⚙ Settings → General |
 
 ---
 
@@ -724,7 +786,10 @@ poe.ninja is still used for currency rates and to resolve `league: auto`.
 **Opening many tabs has a cost.** Every live search makes its own detail
 fetches against the same rate-limit budget the app uses for pricing. If your
 latency figures climb as you add tabs, that's the trade-off — close the
-searches you aren't actually racing for.
+searches you aren't actually racing for. **⚙ Settings → General → Fast
+Chrome** opens links and live searches in a dedicated Chrome profile with
+anti-throttling flags, so hidden tabs fetch at full speed; that profile needs
+Tampermonkey and the trade login once.
 
 ---
 
