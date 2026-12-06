@@ -32,6 +32,14 @@ key (keyboard keys a hook's removal by its trigger), so when the panel moves
 them the second key comes off first and goes back on last. Logged with
 `slot: primary | secondary` on `hotkey_press` / `hotkey_noop`.
 
+Any of the keys (hotkey, second hotkey, pop-up close key) may be a mouse
+button: `mouse3` (middle), `mouse4`, `mouse5`, optionally with
+ctrl/shift/alt/win. Left and right click are refused. Mouse buttons are
+not hooked: one daemon thread polls `GetAsyncKeyState` every 10 ms and
+fires on the press edge (held = one press; held when bound = no press).
+A low-level mouse hook would run Python on every mouse movement
+system-wide and stutter the game's cursor whenever the GIL is busy.
+
 ## Userscript install endpoint
 
 The websocket port also answers two plain-HTTP GETs (`server.process_http`,

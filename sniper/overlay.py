@@ -50,7 +50,7 @@ from sniper.gamewindow import (
     primary_button_vk,
     raise_without_focus,
 )
-from sniper.hotkey import trigger_key
+from sniper.hotkey import mouse_combo, trigger_key
 from sniper.logging_setup import event
 from sniper.margin import net_yield
 from sniper.server import EXPECTED_USERSCRIPT_VERSION, INSTALL_PATH
@@ -836,6 +836,15 @@ class _Pill:
     def set_cursor(self, cursor: str) -> None:
         for widget in (self.frame, self._dot, self._label):
             widget.configure(cursor=cursor)
+
+
+def _not_a_key(combo: str) -> str:
+    """Why a typed key can't be bound, for the settings note."""
+    try:
+        mouse_combo(combo)
+    except ValueError as e:  # left/right click, a mis-built mouse combo
+        return str(e)
+    return f"{combo!r} is not a key"
 
 
 class Overlay:
@@ -4265,14 +4274,22 @@ class Overlay:
         # ================================================== tab: General
         tab("General")
         heading("Hotkey & sound")
-        combo_e = field("Hotkey combo", self._current_combo, width=16, search="key travel")
+        combo_e = field(
+            "Hotkey combo",
+            self._current_combo,
+            width=16,
+            hint="A key or combo (f5, ctrl+t), or a mouse button:\n"
+            "mouse3 (middle), mouse4 / mouse5 (side buttons).",
+            search="key travel mouse button side",
+        )
         second_e = field(
             "Second hotkey",
             self._second_combo,
             width=16,
             hint="Another key that does exactly what the hotkey does:\n"
-            "one press, one travel. Empty = none.",
-            search="key travel teleport secondary alternate extra",
+            "one press, one travel. A mouse button works too\n"
+            "(mouse3, mouse4, mouse5). Empty = none.",
+            search="key travel teleport secondary alternate extra mouse button side",
         )
         self._hotkey_fields = (combo_e, second_e)  # for tests
         # a toggle, not a typed value: applies and saves on click
@@ -4462,8 +4479,9 @@ class Overlay:
             width=16,
             hint="Minimizes the pop-up when you'd rather not travel.\n"
             "Acts only while the pop-up shows, and the game still\n"
-            "gets the key. Empty = no key.",
-            search="popup dismiss minimize hide esc escape hotkey",
+            "gets the key. A mouse button works too (mouse4).\n"
+            "Empty = no key.",
+            search="popup dismiss minimize hide esc escape hotkey mouse",
         )
         self._popup_fields = (opacity_e, popup_key_e)  # for tests
         end_card()
@@ -4786,7 +4804,7 @@ class Overlay:
             if new_second:
                 second_trigger = trigger_key(new_second)
                 if second_trigger is None:
-                    note.config(text=f"Second hotkey: {new_second!r} is not a key", fg=BAD)
+                    note.config(text=f"Second hotkey: {_not_a_key(new_second)}", fg=BAD)
                     return
                 if second_trigger == trigger_key(new_combo):
                     note.config(text="Second hotkey must not be the hotkey's key", fg=BAD)
@@ -4823,7 +4841,7 @@ class Overlay:
             if new_popup_key:
                 popup_trigger = trigger_key(new_popup_key)
                 if popup_trigger is None:
-                    note.config(text=f"Close pop-up key: {new_popup_key!r} is not a key", fg=BAD)
+                    note.config(text=f"Close pop-up key: {_not_a_key(new_popup_key)}", fg=BAD)
                     return
                 if popup_trigger == trigger_key(new_combo):
                     note.config(text="Close pop-up key must not be the hotkey's key", fg=BAD)

@@ -406,6 +406,13 @@ Want a second teleport key (say one on a mouse button bound to a key)? Set
 does: one press, one travel. It can't share the hotkey's key or the
 pop-up's close key. Leave it empty for none.
 
+**Mouse buttons** work for the hotkey, the second hotkey and the pop-up's
+close key: type `mouse3` (middle), `mouse4` or `mouse5` (the side
+buttons), alone or with modifiers (`ctrl+mouse4`). Left and right click are
+refused, since every click would travel. The button still reaches the game, so
+pick one PoE doesn't use for anything else. Buttons are read every 10 ms
+rather than hooked, which keeps the cursor smooth in game.
+
 **Keep it minimized if you like (alert pop-up):** with the window
 minimized, on either monitor, an alert brings it back showing **only the
 alert card** (the status strip and the card, nothing below), **80%
@@ -650,7 +657,7 @@ them when you know better than the market average, e.g. right after a patch.
 | `mod_pairings` | Deadly combinations: `multiplier` + `note` |
 | `mod_risks` | Chance (0–1) a mod combination makes the map fail; it scales EV down by the chance of success. Chances also in the ⚙ panel |
 | `mod_warnings` | `block` rules — logged, never alerted, at any price |
-| `hotkey.combo` / `.consume` | Travel key; `all` clears every alert per press, `top` keeps runners-up (a *failed* travel gives them back either way) |
+| `hotkey.combo` / `.consume` | Travel key (a key, a combo like `ctrl+f5`, or a mouse button: `mouse3`, `mouse4`, `mouse5`); `all` clears every alert per press, `top` keeps runners-up (a *failed* travel gives them back either way) |
 | `hotkey.secondary` | Optional second teleport key, same job as `combo` (one press = one travel); `""` (default) = none. Must not share `combo`'s key. Also in ⚙ Settings → General |
 | `hotkey.raise_overlay` | `true` (default): every press also brings the overlay to the front (restoring it if minimized) without taking focus from the game. `false` leaves it where it is. Also a toggle in ⚙ Settings |
 | `window.always_on_top` | `true` (default): the overlay stays above every window, the game included. `false`: an ordinary window that goes behind whatever you click; an alert pop-up or the hotkey still brings it forward once, without taking focus. Also a toggle in ⚙ Settings → General |

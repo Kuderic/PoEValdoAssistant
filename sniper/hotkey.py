@@ -15,12 +15,23 @@ The combo's trigger key (its last key) is hooked directly rather than through
 - add_hotkey fires on every auto-repeat key-down, so holding the key fired
   several presses (with `consume: top`, several alerts). Here only the first
   key-down counts until the key is released.
+
+Mouse buttons (middle and the two side buttons; never left or right click,
+or every click would travel) are READ, not hooked: one background thread
+polls their state every 10 ms (GetAsyncKeyState) and fires on the press
+edge, the same once-per-press rule. A low-level mouse hook would run Python
+on every mouse movement system-wide and stutter the cursor in game whenever
+the GIL is busy; polling three buttons costs nothing and adds at most
+10 ms. Like a key, the button still reaches the game.
 """
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import sys
 import threading
+import time
 from collections.abc import Callable, Coroutine
 
 import keyboard
@@ -32,9 +43,140 @@ class HotkeyError(Exception):
     pass
 
 
+# mouse button names -> virtual key. Middle and the side buttons only.
+MOUSE_BUTTONS = {
+    "mouse3": 0x04,  # VK_MBUTTON
+    "middle": 0x04,
+    "mmb": 0x04,
+    "mouse4": 0x05,  # VK_XBUTTON1, the "back" side button
+    "xbutton1": 0x05,
+    "x1": 0x05,
+    "mouse5": 0x06,  # VK_XBUTTON2, the "forward" side button
+    "xbutton2": 0x06,
+    "x2": 0x06,
+}
+# left and right click: every click (or every move) would fire it
+MOUSE_REFUSED = {"mouse1", "mouse2", "lmb", "rmb", "leftclick", "rightclick"}
+# what a mouse button can be combined with (any of each group held)
+MODIFIER_VKS = {
+    "ctrl": (0x11,),
+    "control": (0x11,),
+    "shift": (0x10,),
+    "alt": (0x12,),
+    "win": (0x5B, 0x5C),
+    "windows": (0x5B, 0x5C),
+}
+MOUSE_POLL_S = 0.01
+
+
+def mouse_combo(combo: str) -> tuple[int, tuple[tuple[int, ...], ...]] | None:
+    """(button vk, modifier vk groups) when `combo` ends in a mouse button;
+    None for a keyboard combo. Raises ValueError for left/right click, a
+    mouse button that is not the last key, or a modifier other than
+    ctrl/shift/alt/win."""
+    parts = [p.strip().lower() for p in combo.split("+")]
+    *mods, last = parts
+    if last.replace(" ", "") in MOUSE_REFUSED:
+        raise ValueError("left and right click can't be hotkeys: every click would fire it")
+    if last not in MOUSE_BUTTONS:
+        if any(p in MOUSE_BUTTONS for p in mods):
+            raise ValueError("a mouse button must be the last key of a combo")
+        return None
+    groups = []
+    for m in mods:
+        if m not in MODIFIER_VKS:
+            raise ValueError(
+                f"a mouse button combines only with ctrl, shift, alt or win, not {m!r}"
+            )
+        groups.append(MODIFIER_VKS[m])
+    return MOUSE_BUTTONS[last], tuple(groups)
+
+
+def _key_down(vk: int) -> bool:
+    """Is the key/button `vk` held right now (any window focused)? Reads
+    state only; False off Windows."""
+    if sys.platform != "win32":
+        return False
+    import ctypes
+
+    return bool(ctypes.windll.user32.GetAsyncKeyState(vk) & 0x8000)
+
+
+class _MouseWatch:
+    """The one thread polling mouse-button hotkeys. Started on the first
+    registration; a daemon that idles cheaply once all are removed."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._entries: dict[int, list] = {}  # id -> [vk, groups, on_press, held]
+        self._next = 0
+        self._thread: threading.Thread | None = None
+
+    def add(
+        self, vk: int, groups: tuple[tuple[int, ...], ...], on_press: Callable[[], None]
+    ) -> Callable[[], None]:
+        # a button already held as it is bound is not a press
+        entry = [vk, groups, on_press, _key_down(vk)]
+        with self._lock:
+            self._next += 1
+            key = self._next
+            self._entries[key] = entry
+            self._start()
+
+        def remove() -> None:
+            with self._lock:
+                self._entries.pop(key, None)
+
+        return remove
+
+    def _start(self) -> None:
+        if self._thread is None:
+            self._thread = threading.Thread(target=self._run, name="mouse-hotkeys", daemon=True)
+            self._thread.start()
+
+    def poll_once(self) -> None:
+        with self._lock:
+            entries = list(self._entries.values())
+        down: dict[int, bool] = {}
+        for entry in entries:
+            vk, groups, on_press, held = entry
+            if vk not in down:
+                down[vk] = _key_down(vk)
+            if not down[vk]:
+                entry[3] = False
+                continue
+            if held:
+                continue  # still the same press
+            entry[3] = True
+            if all(any(_key_down(m) for m in group) for group in groups):
+                on_press()
+
+    def _run(self) -> None:
+        while True:
+            time.sleep(MOUSE_POLL_S)
+            try:
+                self.poll_once()
+            except Exception as e:  # never let one bad callback end the watch
+                with contextlib.suppress(Exception):
+                    event("mouse_hotkey_error", reason=repr(e))
+
+
+_mouse = _MouseWatch()
+
+
+def check_combo(combo: str) -> None:
+    """Raise ValueError unless `combo` can be bound (a key, a key combo, or
+    a mouse button with modifiers)."""
+    if mouse_combo(combo) is None:
+        keyboard.parse_hotkey(combo)
+
+
 def _hook_combo(combo: str, on_press: Callable[[], None]) -> Callable[[], None]:
     """Hook `combo`; returns the function that removes the hook. Raises
     ValueError for a combo keyboard cannot parse or a multi-step one."""
+    mouse = mouse_combo(combo)
+    if mouse is not None:
+        return _mouse.add(*mouse, on_press)
     steps = keyboard.parse_hotkey(combo)
     if len(steps) != 1:
         raise ValueError("multi-step hotkeys (keys separated by a comma) are not supported")
@@ -102,7 +244,7 @@ class Hotkey:
             return None
         if combo:
             try:
-                keyboard.parse_hotkey(combo)  # reject a bad name before unhooking
+                check_combo(combo)  # reject a bad name before unhooking
             except Exception as e:
                 return f"invalid hotkey {combo!r}: {e}"
         # Old hook off BEFORE the new one goes on: keyboard keys its removal
@@ -131,10 +273,15 @@ class Hotkey:
 
 
 def trigger_key(combo: str) -> tuple | None:
-    """The scan codes of a combo's trigger (last) key; None if it does not
-    parse. Two hooks must never share one: keyboard keys a hook's removal
-    by its trigger, so removing the second would fail (see Hotkey.rebind)."""
+    """The scan codes of a combo's trigger (last) key - ("mouse", vk) for a
+    mouse button; None if it does not parse. Two hooks must never share
+    one: keyboard keys a hook's removal by its trigger, so removing the
+    second would fail (see Hotkey.rebind); and one button driving two
+    teleport keys would be two travels from one press."""
     try:
+        mouse = mouse_combo(combo)
+        if mouse is not None:
+            return ("mouse", mouse[0])
         steps = keyboard.parse_hotkey(combo)
     except Exception:
         return None
@@ -167,7 +314,7 @@ class KeyHook:
             return None
         if combo:
             try:
-                keyboard.parse_hotkey(combo)
+                check_combo(combo)
             except Exception as e:
                 return f"invalid key {combo!r}: {e}"
         old = self._combo

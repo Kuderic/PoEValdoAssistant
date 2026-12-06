@@ -169,6 +169,9 @@ def test_keys_trading_places_come_off_before_going_on(make_ov):
         ("ctrl+`", "esc", "Second hotkey must not be the hotkey's key"),  # same trigger
         ("notakey", "esc", "is not a key"),
         ("f5", "f5", "Close pop-up key must not be the second hotkey"),
+        ("mouse1", "esc", "Second hotkey: left and right click can't be hotkeys"),
+        ("mouse4", "mouse4", "Close pop-up key must not be the second hotkey"),
+        ("mouse4", "rmb", "Close pop-up key: left and right click"),
     ],
 )
 def test_the_panel_refuses_a_second_key_it_cannot_hook(make_ov, second, popup, error):
@@ -201,3 +204,22 @@ def test_a_second_key_that_will_not_hook_leaves_none(make_ov, tmp_path):
     assert ov._second_combo == ""
     assert "Second hotkey: nope" in note_text(ov)
     assert load_extra_overrides(tmp_path / SCORING_OVERRIDES_NAME)["hotkey_secondary"] == ""
+
+
+def test_a_mouse_button_can_be_the_second_key(make_ov, tmp_path):
+    ov, calls = make_ov()
+    _combo, second = ov._hotkey_fields
+    type_in(second, "mouse4")
+    ov._apply_settings_now()
+    assert ("second", "mouse4") in calls and ov._second_combo == "mouse4"
+    assert ov._travel_keys() == "` / mouse4"
+
+
+def test_one_mouse_button_cannot_be_both_teleport_keys(make_ov):
+    ov, calls = make_ov()
+    combo, second = ov._hotkey_fields
+    type_in(combo, "mouse5")
+    type_in(second, "ctrl+mouse5")  # same button: one press, two travels
+    ov._apply_settings_now()
+    assert "Second hotkey must not be the hotkey's key" in note_text(ov)
+    assert calls == []
