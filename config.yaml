@@ -626,6 +626,6 @@ logging:
 # source (start.bat), it only tells you a new version is out.
 updates:
   enabled: true
-  repo: andrewli8/PoEValdoAssistant
+  repo: Kuderic/PoEValdoAssistant
   check_interval_hours: 0.25  # every 15 min (min 0.1); one small ETag request, an unchanged answer is free
   auto_download: true   # false: only announce new versions

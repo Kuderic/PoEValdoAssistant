@@ -629,7 +629,7 @@ class UpdatesConfig:
     only says a newer version exists."""
 
     enabled: bool = True
-    repo: str = "andrewli8/PoEValdoAssistant"
+    repo: str = "Kuderic/PoEValdoAssistant"
     # 15 min: a release used to sit unnoticed for up to an hour. Still far
     # inside GitHub's 60/hour anonymous limit, and an unchanged answer is a
     # tiny ETag 304.

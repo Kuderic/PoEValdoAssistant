@@ -3,7 +3,7 @@
 ## Install
 
 1. Download **`ValdoSniper-Setup.exe`** from the
-   [latest Windows build](https://github.com/andrewli8/PoEValdoAssistant/releases/tag/build-latest).
+   [latest Windows build](https://github.com/Kuderic/PoEValdoAssistant/releases/tag/build-latest).
 2. Run it. Windows SmartScreen warns because the installer is unsigned:
    click **More info**, then **Run anyway**. The app itself runs on python.org's
    signed `pythonw.exe`, so Defender has no packed exe to flag.

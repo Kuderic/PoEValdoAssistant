@@ -335,7 +335,7 @@ def test_the_commented_template_alone_means_all_defaults(tmp_path):
 
 def test_no_user_config_at_all_runs_on_the_defaults(tmp_path):
     config = load_config(tmp_path / "config.yaml", defaults=ROOT / "config.yaml")
-    assert config.updates.repo == "andrewli8/PoEValdoAssistant"
+    assert config.updates.repo == "Kuderic/PoEValdoAssistant"
 
 
 def test_settings_panel_overrides_are_read_from_the_state_dir(tmp_path):

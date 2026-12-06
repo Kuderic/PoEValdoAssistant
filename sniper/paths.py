@@ -40,7 +40,7 @@ USER_CONFIG_TEMPLATE = """\
 # are saved to scoring_overrides.yaml instead, not here.
 #
 # Every available setting, with comments:
-#   https://github.com/andrewli8/PoEValdoAssistant/blob/main/config.yaml
+#   https://github.com/Kuderic/PoEValdoAssistant/blob/main/config.yaml
 #
 # Examples:
 # league: "Standard"
