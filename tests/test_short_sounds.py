@@ -254,7 +254,7 @@ def test_the_panel_previews_every_jackpot_sound(make_overlay):
     played: list[str] = []
     ov._play_sound = lambda kind="valdo": played.append(kind)
     ov._open_tuning()
-    ov._settings_select("General")  # clicks on a hidden tab are dropped
+    ov._settings_select("Alerts")  # clicks on a hidden tab are dropped
     ov._tune_window.update()
     buttons = list(ov._jackpot_btns.values())
     for b in buttons:

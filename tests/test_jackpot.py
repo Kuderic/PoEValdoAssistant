@@ -189,7 +189,7 @@ def test_restored_runner_up_keeps_its_jackpot_flag():
 
 def test_config_defaults():
     assert DEFAULTS.jackpot_min_net == 25
-    assert DEFAULTS.jackpot_min_yield == 12
+    assert DEFAULTS.jackpot_min_yield == 8
 
 
 def test_jackpot_keys_load_and_validate(tmp_path):
@@ -443,12 +443,12 @@ def mega_store() -> AlertStore:
     )
 
 
-def test_the_shipped_mega_bars_are_ev_80_and_score_20(tmp_path):
+def test_the_shipped_mega_bars_are_ev_60_and_score_10(tmp_path):
     from pathlib import Path
 
     root = Path(__file__).resolve().parent.parent
     alerts = load_config(root / "config.yaml", state_dir=tmp_path).alerts
-    assert (alerts.mega_jackpot_min_net, alerts.mega_jackpot_min_yield) == (80, 20)
+    assert (alerts.mega_jackpot_min_net, alerts.mega_jackpot_min_yield) == (60, 10)
 
 
 def test_super_mega_needs_both_bars_and_implies_super_and_jackpot():
@@ -524,8 +524,8 @@ def test_the_shipped_bars(tmp_path):
         alerts.mega_jackpot_min_net,
         alerts.mega_jackpot_min_yield,
     )
-    assert bars == (25, 12, 45, 15, 80, 20)
-    assert (DEFAULTS.jackpot_min_net, DEFAULTS.mega_jackpot_min_yield) == (25, 20)
+    assert bars == (25, 8, 40, 9, 60, 10)
+    assert (DEFAULTS.jackpot_min_net, DEFAULTS.mega_jackpot_min_yield) == (25, 10)
 
 
 def test_old_default_bars_pinned_by_a_save_give_way_to_the_new_ones(tmp_path):
@@ -543,8 +543,26 @@ def test_old_default_bars_pinned_by_a_save_give_way_to_the_new_ones(tmp_path):
     )
     alerts = load_config("config.yaml", state_dir=tmp_path).alerts
     assert alerts.jackpot_min_net == 25
-    assert alerts.jackpot_min_yield == 12
-    assert alerts.super_jackpot_min_net == 45
-    assert alerts.super_jackpot_min_yield == 15
-    assert alerts.mega_jackpot_min_net == 80
+    assert alerts.jackpot_min_yield == 8
+    assert alerts.super_jackpot_min_net == 40
+    assert alerts.super_jackpot_min_yield == 9
+    assert alerts.mega_jackpot_min_net == 60
     assert alerts.mega_jackpot_min_yield == 7
+
+
+def test_the_shipped_alert_bars_are_ev_10_and_score_5(tmp_path):
+    thresholds = load_config("config.yaml", state_dir=tmp_path).thresholds
+    assert (thresholds.min_net, thresholds.min_yield) == (10, 5)
+
+
+@pytest.mark.parametrize(
+    ("net", "score", "want"), [(7, 4, (10, 5)), (12, 2.5, (12, 5)), (6, 3, (6, 3))]
+)
+def test_old_default_alert_bars_pinned_by_a_save_give_way(tmp_path, net, score, want):
+    from sniper.config import save_scoring_overrides
+
+    save_scoring_overrides(
+        CONFIG.mod_scoring, tmp_path / "scoring_overrides.yaml", min_net=net, min_yield=score
+    )
+    thresholds = load_config("config.yaml", state_dir=tmp_path).thresholds
+    assert (thresholds.min_net, thresholds.min_yield) == want  # own choices stay

@@ -40,8 +40,8 @@ what the map pays you **per unit of pain**. An alert fires when it clears
 your threshold and the EV is worth the trip:
 
 ```
-alert  ⟺  SCORE  ≥  thresholds.min_yield   (4 by default)
-       and EV     ≥  thresholds.min_net     (7 divines by default)
+alert  ⟺  SCORE  ≥  thresholds.min_yield   (5 by default)
+       and EV     ≥  thresholds.min_net     (10 divines by default)
 ```
 
 The EV floor is there because an easy map can reach a high score on a
@@ -162,11 +162,13 @@ risk step aside for a more specific one, which is how plain Ultimatum (10%),
 Ultimatum with less damage or delirium (25%) and Ultimatum with a fatal timer
 (80%) avoid stacking.
 
-**The ⚙ panel is in four tabs**: *Alerts* (alert and jackpot bars, auto
-travel & buy), *Map scoring* (failure risks, deadly pairings, difficulty
-rules), *Searches* (live-search presets, reward price pins) and *General*
-(hotkey, sound, fast Chrome, files). Every change applies and saves as you type. The **search box** at
-the top looks through all four tabs at once: type part of a mod or setting
+**The ⚙ panel is in five tabs**: *Alerts* (one table of alert and
+jackpot bars, which tiers alert, sounds), *Travel* (hotkeys, auto travel &
+buy, the shop marker), *Map scoring* (running cost, failure risks, deadly
+pairings, difficulty rules), *Searches* (live-search presets, fast Chrome,
+reward price pins) and *General* (always on top, the alert pop-up, files).
+Every change applies and saves as you type. The **search box** at the top
+looks through all five tabs at once: type part of a mod or setting
 name (`ghost`, `jackpot`) to see just those rows, or a section name (`risk`,
 `pairing`) to see all of it; each result says which tab it lives on. Esc
 clears it. Difficulty rules are listed alphabetically.
@@ -382,7 +384,7 @@ the ⚙ panel). The first two disappear once a fresh trade average lands.
 **The sounds are short on purpose.** Every alert sound is built in and
 at full volume within a few milliseconds, so nothing is still playing when
 you react: press on the sound, don't wait for it to end. Pick the style in
-**⚙ Settings → General → Alert sounds** (clicking one plays it):
+**⚙ Settings → Alerts → Sounds** (clicking one plays it):
 **Short** blips, a **Soft jingle** (gentle chimes, the default), or
 **Windows** for the longer Windows sounds (Exclamation 1.4 s, tada 1.6 s,
 alarms ~4 s). Every alert plays once. Jackpots and super jackpots play
@@ -407,7 +409,7 @@ while you hold Shift, Ctrl or another key, and holding it down counts as one
 press.
 
 Want a second teleport key (say one on a mouse button bound to a key)? Set
-**Second hotkey** in ⚙ Settings → General. It does exactly what the hotkey
+**Second hotkey** in ⚙ Settings → Travel. It does exactly what the hotkey
 does: one press, one travel. It can't share the hotkey's key or the
 pop-up's close key. Leave it empty for none.
 
@@ -454,11 +456,13 @@ auto_travel:
 ```
 
 - **Two rules, either one triggers**: the alert's tier is in `tiers`, or its
-  EV is at least `min_ev`. Both are editable in **⚙ Settings → Alerts →
+  EV is at least `min_ev`. Both are editable in **⚙ Settings → Travel →
   Auto travel & buy**. `normal`, `jackpot`, `super` and `mega` are the tier
   names. **Nothing travels while the master `enabled` switch is off** — the
   card shows `ON`/`OFF` next to it. Ticking a tier or turning Buy on also
-  turns the master on.
+  turns the master on. The same switch is the **AUTO ON / AUTO OFF** button
+  at the top right of the main window (red while on): click it to switch
+  auto travel without opening the settings.
 - **One at a time, with a brake.** `cooldown_s` allows at most one automatic
   travel per interval. A better alert (higher tier, then higher score)
   arriving during the short `delay_s` replaces the one still queued.
@@ -523,14 +527,14 @@ the history, scaled to the game, so you can read the mods while the hideout
 loads. **Clicking the item's box in the shop (the purchase) takes the panel
 and every box down.** A click anywhere else leaves them up. Like the
 marker it only draws: clicks go through to the game and it never takes
-focus. Turn it off in **⚙ Settings → General → Shop marker → Show the
+focus. Turn it off in **⚙ Settings → Travel → Shop marker → Show the
 map's mods beside the shop**. On a narrower screen (16:10) it keeps a
 readable width and reaches over the inventory, and a map with many long
 mods gets a smaller font so the panel still fits.
 
 The grid position was measured at 2560×1440 and scales to other
 resolutions. If the box is off on yours: open any Merchant window in game,
-then **⚙ Settings → General → Shop marker → Calibrate…** and click the
+then **⚙ Settings → Travel → Shop marker → Calibrate…** and click the
 item grid's top-left and bottom-right corners (Enter saves). **Show grid**
 draws the grid over the game to check it, and the four numbers there can be
 typed in by hand.
@@ -601,7 +605,7 @@ travels. Live searches outside Valdo aren't a tier and always alert.
 ### Jackpots
 
 A Valdo listing that is **both** big money and cheap to run (EV ≥ 25d
-**and** score ≥ 12 by default) is a jackpot:
+**and** score ≥ 8 by default) is a jackpot:
 
 <img src="docs/overlay-jackpot.png" alt="A jackpot alert: Nimis at 80 divine, +80 EV, score +144, difficulty 55, with a magenta JACKPOT banner and a magenta frame around the alert card" width="420">
 
@@ -619,7 +623,7 @@ speaker icon mutes everything. The overlay is never pulled to the front. Set
 `alerts.jackpot_alarm: false` to have jackpots play the ordinary alert sound
 instead.
 
-Tune the bars in the ⚙ panel's **Alerts** tab (applied live and saved), or
+Tune the bars in the ⚙ panel's **Alerts** tab, in the *When to alert* table (applied live and saved), or
 with `alerts.jackpot_min_net` / `jackpot_min_yield` in `config.yaml`. A
 currency mismatch is never a jackpot. A listing priced in chaos or alchemy is
 not a mismatch at all: it can only mean a cheaper map, so it gets no warning
@@ -627,8 +631,8 @@ and can be a jackpot or super jackpot like a divine one.
 
 #### Super jackpots
 
-The tier above: a jackpot that **also** clears higher bars (EV ≥ 45d **and**
-score ≥ 15 by default) is a super jackpot:
+The tier above: a jackpot that **also** clears higher bars (EV ≥ 40d **and**
+score ≥ 9 by default) is a super jackpot:
 
 <img src="docs/overlay-super-jackpot.png" alt="A super jackpot alert: Nimis at 80 divine, +80 EV, score +144, with a gold SUPER JACKPOT banner, gold frame and gold TELEPORT button; a magenta jackpot runner-up sits below it" width="420">
 
@@ -642,8 +646,8 @@ Tune the bars in the ⚙ panel's **Alerts** tab (the *Super jackpot* row) or wit
 
 #### Super mega jackpots
 
-The top tier: a super jackpot that **also** clears EV ≥ 80d **and** score
-≥ 20 (by default) is a super mega jackpot:
+The top tier: a super jackpot that **also** clears EV ≥ 60d **and** score
+≥ 10 (by default) is a super mega jackpot:
 
 - an electric cyan **★★★ SUPER MEGA JACKPOT** banner, frame and TELEPORT
   button;
@@ -701,8 +705,8 @@ them when you know better than the market average, e.g. right after a patch.
 
 | Key | Does |
 |---|---|
-| `thresholds.min_yield` | Minimum SCORE to alert (4), also in the ⚙ panel |
-| `thresholds.min_net` | Minimum EV to alert, in divines (7), also in the ⚙ panel. 0 turns it off |
+| `thresholds.min_yield` | Minimum SCORE to alert (5), also in the ⚙ panel |
+| `thresholds.min_net` | Minimum EV to alert, in divines (10), also in the ⚙ panel. 0 turns it off |
 | `thresholds.running_cost` | Divine cost of running a map, off every listing |
 | `thresholds.void_min_net` | Minimum EV for a map with the VOID mod to alert, in divines (0 = same bars as any map), also in the ⚙ panel |
 | `thresholds.per_map` | Per-reward threshold overrides |
@@ -712,14 +716,14 @@ them when you know better than the market average, e.g. right after a patch.
 | `mod_risks` | Chance (0–1) a mod combination makes the map fail; it scales EV down by the chance of success. Chances also in the ⚙ panel |
 | `mod_warnings` | `block` rules — logged, never alerted, at any price |
 | `hotkey.combo` / `.consume` | Travel key (a key, a combo like `ctrl+f5`, or a mouse button: `mouse3`, `mouse4`, `mouse5`); `all` clears every alert per press, `top` keeps runners-up (a *failed* travel gives them back either way) |
-| `hotkey.secondary` | Optional second teleport key, same job as `combo` (one press = one travel); `""` (default) = none. Must not share `combo`'s key. Also in ⚙ Settings → General |
+| `hotkey.secondary` | Optional second teleport key, same job as `combo` (one press = one travel); `""` (default) = none. Must not share `combo`'s key. Also in ⚙ Settings → Travel |
 | `hotkey.raise_overlay` | `true` (default): every press also brings the overlay to the front (restoring it if minimized) without taking focus from the game. `false` leaves it where it is. Also a toggle in ⚙ Settings |
 | `window.always_on_top` | `true` (default): the overlay stays above every window, the game included. `false`: an ordinary window that goes behind whatever you click; an alert pop-up or the hotkey still brings it forward once, without taking focus. Also a toggle in ⚙ Settings → General |
 | `popup.enabled` / `.opacity` / `.dismiss_key` | Alert pop-up while minimized (on) / its opacity (0.8, from 0.2) / the key that minimizes it again (`esc`; empty = none). All three also in ⚙ Settings → General |
-| `shop_overlay.enabled` / `.seconds` | Outline the item in Faustus' shop after a travel (on) / for how long (60s). Toggle and calibration also in ⚙ Settings → General |
-| `shop_overlay.panel` | `true` (default): with the marker, the map's alert card and mods right of the Merchant window until you click the item's box. Also a toggle in ⚙ Settings → General |
+| `shop_overlay.enabled` / `.seconds` | Outline the item in Faustus' shop after a travel (on) / for how long (60s). Toggle and calibration also in ⚙ Settings → Travel |
+| `shop_overlay.panel` | `true` (default): with the marker, the map's alert card and mods right of the Merchant window until you click the item's box. Also a toggle in ⚙ Settings → Travel |
 | `shop_overlay.grid` / `.client_log` | The Merchant grid measured at some resolution (default: 2560×1440) / PoE's log path when it isn't found automatically |
-| `auto_travel.enabled` / `.tiers` / `.min_ev` | Opt-in automatic travel (off): category rule (normal/jackpot/super/mega) and/or EV bar in divines. Also in ⚙ Settings → Alerts |
+| `auto_travel.enabled` / `.tiers` / `.min_ev` | Opt-in automatic travel (off): category rule (normal/jackpot/super/mega) and/or EV bar in divines. Also in ⚙ Settings → Travel, and the **AUTO** button top right switches it on and off |
 | `auto_travel.cooldown_s` / `.delay_s` | One automatic travel per cooldown (8s) / pause before its Travel click (0.5s) |
 | `auto_travel.buy` / `.buy_delay_s` | Ctrl+left-click the item's cell at Faustus after the hideout loads (off) / how long to wait first (3s; below 1.5 is treated as 1.5) |
 | `auto_travel.buy_click_interval_s` | How often the buy Ctrl+left-click repeats (0.5s; minimum 0.1) |
@@ -727,15 +731,15 @@ them when you know better than the market average, e.g. right after a patch.
 | `auto_travel.include_generic` | Let non-Valdo live-search hits auto-travel too (off) |
 | `alerts.expiry_seconds` | How long an alert stays travel-able (16) |
 | `alerts.volume` | 0.0–1.0, also in the ⚙ panel |
-| `alerts.sound_style` | `short`: built-in 0.1–0.2 s blips. `jingle` (default): soft 0.35–0.4 s chimes. Jackpots get a ~1 s fanfare in each (bright / chimed / the Windows alarm). `windows`: the longer Windows sounds. Also in ⚙ Settings → General. Your own `.wav` settings win either way |
-| `alerts.jackpot_min_net` / `jackpot_min_yield` | Jackpot bars (15 / 8), also in the ⚙ panel |
+| `alerts.sound_style` | `short`: built-in 0.1–0.2 s blips. `jingle` (default): soft 0.35–0.4 s chimes. Jackpots get a ~1 s fanfare in each (bright / chimed / the Windows alarm). `windows`: the longer Windows sounds. Also in ⚙ Settings → Alerts. Your own `.wav` settings win either way |
+| `alerts.jackpot_min_net` / `jackpot_min_yield` | Jackpot bars (25 / 8), also in the ⚙ panel |
 | `alerts.jackpot_alarm` / `jackpot_sound` | Play an alarm on a jackpot (once; a super jackpot its own alarm, once) instead of the ordinary sound / its .wav |
-| `alerts.super_jackpot_min_net` / `super_jackpot_min_yield` / `super_jackpot_sound` | Super jackpot bars (30 / 10), also in the ⚙ panel / its alarm .wav |
-| `alerts.mega_jackpot_min_net` / `mega_jackpot_min_yield` / `mega_jackpot_sound` | Super mega jackpot bars (40 / 20), also in the ⚙ panel / its own .wav |
+| `alerts.super_jackpot_min_net` / `super_jackpot_min_yield` / `super_jackpot_sound` | Super jackpot bars (40 / 9), also in the ⚙ panel / its alarm .wav |
+| `alerts.mega_jackpot_min_net` / `mega_jackpot_min_yield` / `mega_jackpot_sound` | Super mega jackpot bars (60 / 10), also in the ⚙ panel / its own .wav |
 | `trade_pricing.cache_max_age_minutes` | How stale a restored price may be (720) |
 | `updates.auto_download` / `enabled` | Download new releases in the background (on) / check for them at all (on) |
 | `updates.repo` | GitHub repository releases are checked against (`Kuderic/PoEValdoAssistant`) |
-| `browser.fast_chrome` | Open links/live searches in the dedicated anti-throttled Chrome profile (off; needs Tampermonkey + trade login there). Also in ⚙ Settings → General |
+| `browser.fast_chrome` | Open links/live searches in the dedicated anti-throttled Chrome profile (off; needs Tampermonkey + trade login there). Also in ⚙ Settings → Searches |
 
 ---
 
@@ -786,7 +790,7 @@ poe.ninja is still used for currency rates and to resolve `league: auto`.
 **Opening many tabs has a cost.** Every live search makes its own detail
 fetches against the same rate-limit budget the app uses for pricing. If your
 latency figures climb as you add tabs, that's the trade-off — close the
-searches you aren't actually racing for. **⚙ Settings → General → Fast
+searches you aren't actually racing for. **⚙ Settings → Searches → Fast
 Chrome** opens links and live searches in a dedicated Chrome profile with
 anti-throttling flags, so hidden tabs fetch at full speed; that profile needs
 Tampermonkey and the trade login once.
@@ -835,8 +839,8 @@ Tampermonkey and the trade login once.
 | Amber bar says `⟳ RELOAD <reward> (+2.7s lag)` | That tab's listings now arrive seconds later than when it was freshly loaded; the bracket is how much later (the median of its recent listings). A busy live search slows down as its results pile up over hours; reload the tab (F5) and it is fast again, and the bar clears |
 | Red bar says `⛔ LIVE SEARCH STOPPED <reward>` (with an error sound) | The trade site ended that tab's live search: it showed "Live Search retry limit exceeded" (it lost the connection and gave up reconnecting) or "Rate-limiting is active for your account". The tab stays open but no listings arrive from it. Press F5 in that tab (after a minute, if rate-limited); the bar clears once it is live again |
 | Alert shows no latency | The DOM path captured it, or the tab is on an old userscript. `python tools/capture_report.py` says which |
-| Shop marker never shows | Run PoE windowed or borderless fullscreen; check it's on in ⚙ Settings → General. The note under it says whether PoE's log was found; the marker needs the listing's stash position, which listings caught from the page (not the network) don't have |
-| Shop marker is beside the item | ⚙ Settings → General → **Calibrate…** with a Merchant window open, or **Show grid** to see how far off it is |
+| Shop marker never shows | Run PoE windowed or borderless fullscreen; check it's on in ⚙ Settings → Travel. The note under it says whether PoE's log was found; the marker needs the listing's stash position, which listings caught from the page (not the network) don't have |
+| Shop marker is beside the item | ⚙ Settings → Travel → **Calibrate…** with a Merchant window open, or **Show grid** to see how far off it is |
 | Alerts but hotkey does nothing | `PoE not running` in the status strip — the hotkey is deliberately inert without the game |
 | Travel says `item no longer available` | Someone beat you to it — the runner-up is promoted to the top slot, press again to take it. Check the latency figure on the alerts you're losing |
 | Config error on startup naming a rule | Two `mod_scoring` rules share a label; labels must be unique (the ⚙ panel keys on them) |

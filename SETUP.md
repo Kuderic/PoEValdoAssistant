@@ -35,7 +35,7 @@ zip, **Properties → Unblock**, unzip it anywhere writable, and double-click
 ## Faster live-search latency
 
 Chrome throttles hidden tabs, which is most of the delay between a live
-search's push and its detail fetch. **⚙ Settings → General → Fast Chrome**
+search's push and its detail fetch. **⚙ Settings → Searches → Fast Chrome**
 opens links and live searches in a dedicated Chrome profile launched with
 anti-throttling flags. The trade site then fetches details at full speed even
 when its tab is in the background.

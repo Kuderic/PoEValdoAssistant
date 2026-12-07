@@ -398,7 +398,7 @@ knows jackpots still treats one correctly.
 
 A **super mega jackpot** is the top tier, the same chain one step further:
 a super jackpot that also clears `alerts.mega_jackpot_min_net` /
-`mega_jackpot_min_yield` (40 / 20 shipped; `AlertStore.is_mega_jackpot`).
+`mega_jackpot_min_yield` (60 / 10 shipped; `AlertStore.is_mega_jackpot`).
 `mega_jackpot` implies `super_jackpot` and `jackpot`. The rank key is
 (mega, super, jackpot, generic, yield or recency). The overlay styles all
 three tiers through one `_Tier` palette (magenta, gold, cyan for mega).
@@ -619,10 +619,16 @@ without touching the commented main config. Price pins are the one thing
 deliberately left out of that file.
 
 Layout: a pinned header (search box + the save/error note, so feedback is
-always in view) over a scrolling body ordered by how often each part is
-touched: Alerts (yield, running cost, jackpot bars), Hotkey & sound, Reward
-prices, Failure risks, Deadly pairings, Base difficulty, Difficulty
-multipliers (both rule lists alphabetical). The search filters rows by
+always in view) over five tabs of cards. Alerts: When to alert (one
+EV/SCORE table: the alert bars and the three jackpot tiers, then the Void
+EV bar), Alert tiers, Sounds. Travel: Hotkeys, Auto travel & buy, Shop
+marker. Map scoring: Costs (running cost), Failure risks, Deadly pairings,
+Base difficulty, Difficulty multipliers (both rule lists alphabetical).
+Searches: Live searches (with fast Chrome), Reward prices. General: Window
+(always on top, the alert pop-up), Files. The auto travel master switch
+is also the AUTO ON/OFF button in the status strip (`Overlay._toggle_auto`):
+it applies at once and saves through the same `_save_overrides` as the
+panel. The search filters rows by
 label and hover hint; a query matching a section title shows the whole
 section; rows are hidden with `grid_remove()` so they return in place.
 
@@ -984,7 +990,7 @@ only runs with `auto_travel.buy` on.
   virtualised coordinates (where to draw) and, under a temporary
   per-monitor-aware thread context, in physical pixels (what PoE lays out
   in).
-- **Mods panel** (`shop_overlay.panel`, ⚙ General toggle, saved as
+- **Mods panel** (`shop_overlay.panel`, ⚙ Travel toggle, saved as
   `panel` in shop_overlay.yaml; on by default): with the marker, the
   traveled alert (`spots[0]`, remembered as `_shop_view` when the travel
   arms the marker) is drawn as the app's alert card without the history:
@@ -1013,7 +1019,7 @@ only runs with `auto_travel.buy` on.
   `bought`). A button already held when the marker appears, a press
   outside, or a drag off the box do not count. Reading button state sends
   nothing to the game, so the one-press-one-action rule is untouched.
-- **Calibration** (`shopoverlay.Calibrator`, ⚙ General): a dimmed layer
+- **Calibration** (`shopoverlay.Calibrator`, ⚙ Travel): a dimmed layer
   over the game takes two clicks on the grid's corners (`from_corners`
   refuses tiny or far-from-square boxes), previews 12x12 lines, and Enter
   saves. Settings live in `shop_overlay.yaml` in the state folder (toggle +

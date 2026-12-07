@@ -14,11 +14,11 @@ thresholds:
   #   EV    = (1 - fail chance) x market price - asking price - running_cost
   #   SCORE = EV / difficulty * 100
   # Reads directly as "a 100-difficulty map must be expected to make this much".
-  min_yield: 4
+  min_yield: 5
   # ...AND at least this much EV, in divines. An easy map can reach a high
   # score on a profit too small to travel for. 0 = score alone decides.
   # Both are editable in the ⚙ panel.
-  min_net: 7
+  min_net: 10
   # Keyed by the map's Reward name (the value driver, e.g. "Foil Mageblood");
   # item_name is only the fallback key when a listing has no reward line.
   per_map: {}                  # e.g. "Foil Mageblood": 25
@@ -43,7 +43,7 @@ alerts:
   generic_sound: ""
   volume: 0.5                  # 0.0-1.0, also editable in the ⚙ panel
   # What every alert whose sound below is empty plays. Also in the gear
-  # panel (General tab), where clicking one plays it:
+  # panel (Alerts tab), where clicking one plays it:
   #   short    built-in blips, 0.1-0.2s, full volume at once
   #   jingle   soft built-in chimes, 0.35-0.4s, just as quick to start
   #   (jackpots play their own ~1s fanfare in each, once: bright in short,
@@ -66,19 +66,19 @@ alerts:
   # Currency mismatches never count.
   # Both bars are also editable in the ⚙ panel (saved to scoring_overrides.yaml).
   jackpot_min_net: 25          # divines
-  jackpot_min_yield: 12        # divines per 100 difficulty
+  jackpot_min_yield: 8         # divines per 100 difficulty
   jackpot_alarm: true          # false -> a jackpot plays the ordinary alert sound
   jackpot_sound: ""            # .wav played once; empty -> built-in (or Alarm02.wav)
   # SUPER JACKPOT: the tier above - a jackpot that ALSO clears these higher
   # bars. Gold banner and frame, its own alarm (played once), and it
   # outranks a jackpot for the hotkey. Also in ⚙.
-  super_jackpot_min_net: 45    # divines
-  super_jackpot_min_yield: 15  # divines per 100 difficulty
+  super_jackpot_min_net: 40    # divines
+  super_jackpot_min_yield: 9   # divines per 100 difficulty
   super_jackpot_sound: ""      # empty -> built-in (or Alarm03.wav)
   # SUPER MEGA JACKPOT: the top tier - a super jackpot that ALSO clears
   # these. Cyan, its own bigger fanfare, outranks everything. Also in ⚙.
-  mega_jackpot_min_net: 80     # divines
-  mega_jackpot_min_yield: 20   # divines per 100 difficulty
+  mega_jackpot_min_net: 60     # divines
+  mega_jackpot_min_yield: 10   # divines per 100 difficulty
   mega_jackpot_sound: ""       # empty -> built-in (or Alarm04.wav)
 
 hotkey:
@@ -127,7 +127,7 @@ popup:
 # BY ITSELF when an alert matches the EV bar or one of the ticked tiers, and
 # (with `buy`) clicks the item's cell once in Faustus' Merchant window after
 # the hideout loads. That is automated interaction with the game; only enable
-# it if you understand and accept the risk. The panel (Alerts tab) edits all
+# it if you understand and accept the risk. The panel (Travel tab) edits all
 # of this live and saves it to scoring_overrides.yaml.
 auto_travel:
   enabled: false
@@ -600,7 +600,7 @@ game:
 # the game as the seller's hideout loads, so you can click it in Faustus'
 # Merchant window straight away. Draw-only - it never clicks anything.
 # Needs windowed or borderless-fullscreen PoE. Toggle, calibration and the
-# grid numbers are also in the gear panel (General tab), which saves them to
+# grid numbers are also in the gear panel (Travel tab), which saves them to
 # shop_overlay.yaml and wins over these.
 shop_overlay:
   enabled: true

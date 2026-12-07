@@ -43,12 +43,39 @@ def search_box(ov) -> tk.Entry:
 def test_settings_open_on_the_alerts_tab_and_switch(root):
     ov = Overlay(root, Bus(), make_config())
     ov._open_tuning()
-    assert shown(ov) == ["When to alert", "Alert tiers", "Auto travel & buy", "Jackpots"]
+    assert shown(ov) == ["When to alert", "Alert tiers", "Sounds"]
+    ov._settings_select("Travel")
+    assert shown(ov) == ["Hotkeys", "Auto travel & buy", "Shop marker (in game)"]
     ov._settings_select("Map scoring")
-    # (the test config has no risks or pairings, so just the difficulty cards)
-    assert shown(ov) == ["Base difficulty", "Difficulty multipliers"]
+    # (the test config has no risks or pairings, so costs + the difficulty cards)
+    assert shown(ov) == ["Costs", "Base difficulty", "Difficulty multipliers"]
+    ov._settings_select("Searches")
+    assert shown(ov) == ["Live searches", "Reward prices"]
     ov._settings_select("General")
-    assert shown(ov) == ["Hotkey & sound", "Alert pop-up", "Shop marker (in game)", "Files"]
+    assert shown(ov) == ["Window", "Files"]
+
+
+def test_the_tabs_run_alerts_travel_scoring_searches_general(root):
+    ov = Overlay(root, Bus(), make_config())
+    ov._open_tuning()
+    tabs = list(dict.fromkeys(s["tab"] for s in ov._settings_sections))
+    assert tabs == ["Alerts", "Travel", "Map scoring", "Searches", "General"]
+
+
+def test_the_alert_and_jackpot_bars_are_one_table(root):
+    ov = Overlay(root, Bus(), make_config())
+    ov._open_tuning()
+    card = next(s for s in ov._settings_sections if s["name"] == "When to alert")
+    names = [w[0].cget("text").rstrip(" ⓘ") for _t, w in card["rows"]]
+    assert names == [
+        "Alert",
+        "Jackpot",
+        "Super jackpot",
+        "Super mega jackpot",
+        "Void maps: alert at EV ≥",
+    ]
+    (_name, ev_box, score_box) = card["rows"][0][1]
+    assert (ev_box.get(), score_box.get()) == ("0", "20")  # min_net, min_yield
 
 
 def test_the_last_tab_is_remembered_when_reopened(root):
@@ -65,11 +92,11 @@ def test_search_looks_through_every_tab(root):
     ov._open_tuning()
     search_box(ov).insert(0, "volume")
     (card,) = [s for s in ov._settings_sections if s["card"].winfo_manager()]
-    assert card["name"] == "Hotkey & sound"
-    assert card["title_label"].cget("text") == "Hotkey & sound   ·   General"
+    assert card["name"] == "Sounds"
+    assert card["title_label"].cget("text") == "Sounds   ·   Alerts"
     # clearing it goes back to the tab that was open
     search_box(ov).delete(0, "end")
-    assert shown(ov) == ["When to alert", "Alert tiers", "Auto travel & buy", "Jackpots"]
+    assert shown(ov) == ["When to alert", "Alert tiers", "Sounds"]
 
 
 def test_a_search_with_no_match_says_so(root):
@@ -86,7 +113,7 @@ def test_editing_a_super_jackpot_bar_saves_it(root, tmp_path):
     path = tmp_path / "scoring_overrides.yaml"
     ov = Overlay(root, Bus(), make_config(), overrides_path=path)
     ov._open_tuning()
-    jackpots = next(s for s in ov._settings_sections if s["name"] == "Jackpots")
+    jackpots = next(s for s in ov._settings_sections if s["name"] == "When to alert")
     (_name, net_box, _yield_box) = next(w for t, w in jackpots["rows"] if t.startswith("super"))
     net_box.delete(0, "end")
     net_box.insert(0, "77")
@@ -142,14 +169,14 @@ def test_the_super_mega_bars_are_in_the_panel_and_save(root, tmp_path):
         on_jackpot_change=lambda *b: bars.append(b),
     )
     ov._open_tuning()
-    jackpots = next(s for s in ov._settings_sections if s["name"] == "Jackpots")
+    jackpots = next(s for s in ov._settings_sections if s["name"] == "When to alert")
     (_name, net_box, yield_box) = next(w for t, w in jackpots["rows"] if t.startswith("super mega"))
-    assert (net_box.get(), yield_box.get()) == ("80", "20")
+    assert (net_box.get(), yield_box.get()) == ("60", "10")
     net_box.delete(0, "end")
     net_box.insert(0, "90")
     ov._apply_settings_now()
     assert load_extra_overrides(path)["mega_jackpot_min_net"] == 90.0
-    assert bars[-1][4:] == (90.0, 20.0)  # handed to the alert store too
+    assert bars[-1][4:] == (90.0, 10.0)  # handed to the alert store too
 
 
 # ------------------------------------------------ opt-in auto travel / buy
@@ -233,3 +260,78 @@ def test_fast_chrome_toggle_saves_and_applies(root, tmp_path):
     ov._apply_settings_now()
     assert ov._fast_chrome is True
     assert load_extra_overrides(path)["fast_chrome"] is True
+
+
+# ------------------------------------- the AUTO switch in the status strip
+
+
+def strip_auto(ov) -> tuple[str, str]:
+    return ov._auto_btn.cget("text"), ov._auto_btn.cget("bg")
+
+
+def test_the_strip_shows_auto_travel_off_by_default(root):
+    ov = Overlay(root, Bus(), make_config())
+    assert ov._auto_btn.cget("text") == "AUTO OFF"
+
+
+def test_the_strip_switch_applies_saves_and_turns_red(root, tmp_path):
+    from sniper import overlay as overlay_mod
+
+    path = tmp_path / "scoring_overrides.yaml"
+    changes = []
+    ov = Overlay(root, Bus(), make_config(), overrides_path=path, on_auto_change=changes.append)
+    ov._toggle_auto()
+    assert strip_auto(ov) == ("AUTO ON", overlay_mod.BAD_FILL)
+    assert changes[-1].enabled is True  # handed to the app at once
+    assert load_extra_overrides(path)["auto_travel"]["enabled"] is True
+    ov._toggle_auto()
+    assert ov._auto_btn.cget("text") == "AUTO OFF"
+    assert changes[-1].enabled is False
+    assert load_extra_overrides(path)["auto_travel"]["enabled"] is False
+
+
+def test_the_strip_save_keeps_every_other_setting(root, tmp_path):
+    """The strip saves without the panel open: the rest of the saved
+    settings must survive it, not just the switch."""
+    path = tmp_path / "scoring_overrides.yaml"
+    ov = Overlay(root, Bus(), make_config(), overrides_path=path)
+    ov._open_tuning()
+    combo, _second = ov._hotkey_fields
+    combo.delete(0, "end")
+    combo.insert(0, "f8")
+    ov._apply_settings_now()
+    ov._tune_window.destroy()
+    ov._toggle_auto()
+    saved = load_extra_overrides(path)
+    assert saved["hotkey_combo"] == "f8"
+    assert saved["auto_travel"]["enabled"] is True
+
+
+def test_the_strip_and_the_panel_switch_stay_in_step(root, tmp_path):
+    path = tmp_path / "scoring_overrides.yaml"
+    ov = Overlay(root, Bus(), make_config(), overrides_path=path)
+    ov._open_tuning()
+    (panel_btn, toggle_panel) = ov._auto_toggle
+    ov._toggle_auto()  # strip -> panel
+    assert panel_btn.cget("text") == "☑ On"
+    toggle_panel()  # panel -> strip
+    assert ov._auto_btn.cget("text") == "AUTO OFF"
+    ov._apply_settings_now()  # a later save from the panel keeps it off
+    assert load_extra_overrides(path)["auto_travel"]["enabled"] is False
+
+
+def test_ticking_an_auto_travel_tier_reaches_the_app_at_once(root, tmp_path):
+    """The tier tick changed the overlay's copy first, so the save compared
+    it with itself and never told the app: it waited for a restart."""
+    changes = []
+    ov = Overlay(
+        root,
+        Bus(),
+        make_config(),
+        overrides_path=tmp_path / "scoring_overrides.yaml",
+        on_auto_change=changes.append,
+    )
+    ov._open_tuning()
+    (_btns, toggle_tier) = ov._auto_tier_toggles
+    toggle_tier("mega")  # untick one of the defaults: nothing else changes
+    assert changes and changes[-1].tiers == ("jackpot", "super")

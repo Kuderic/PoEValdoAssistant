@@ -49,6 +49,7 @@ from sniper.config import (
     AutoTravelConfig,
     Config,
     auto_travel_to_mapping,
+    save_scoring_overrides,
 )
 from sniper.gamewindow import (
     game_client_rect,
@@ -176,6 +177,12 @@ HELP = {
         "asked us to slow down; prices resume by themselves.",
     ),
     "mute": ("Sound", "Mute or unmute alert sounds, jackpot alarms included."),
+    "auto": (
+        "Auto travel",
+        "The auto travel master switch (Settings > Travel > Auto travel & buy). "
+        "ON: matching alerts travel without a key press, and buy at Faustus if "
+        "that is set up. OFF: nothing travels by itself. Click to switch; saved.",
+    ),
     "version": (
         "Version",
         "The Valdo Sniper version you are running. A green bar appears at the "
@@ -898,6 +905,10 @@ class Overlay:
         self._on_auto_change = on_auto_change
         self._muted_tiers: tuple[str, ...] = config.alerts.muted_tiers
         self._auto: AutoTravelConfig = config.auto_travel
+        # the last auto-travel settings handed to the app (see _apply_auto)
+        self._auto_sent: AutoTravelConfig = config.auto_travel
+        # the open Settings panel's auto-travel switch redraw, while open
+        self._refresh_auto_panel = None
         self._on_update_install = on_update_install
         self._on_popup_key = on_popup_key
         self._on_second_hotkey = on_second_hotkey
@@ -1107,6 +1118,11 @@ class Overlay:
         )
         self._mute_btn.pack(side="right", padx=(0, 12))
         self._mute_btn.bind("<Button-1>", lambda e: self._toggle_mute())
+        # auto travel's master switch, always in sight: red while it is on
+        self._auto_btn = tk.Label(inner, bg=BOX, font=self._font("semi", 8), padx=6, cursor="hand2")
+        self._auto_btn.pack(side="right", padx=(0, 12))
+        self._auto_btn.bind("<Button-1>", lambda e: self._toggle_auto())
+        self._show_auto_btn()
         self._version_label = tk.Label(
             inner,
             text=f"v{__version__}",
@@ -1119,6 +1135,7 @@ class Overlay:
         self._bind_help(self._game_label.widgets, HELP["game"])
         self._bind_help(self._price_label.widgets, HELP["prices"])
         self._bind_help((self._mute_btn,), HELP["mute"])
+        self._bind_help((self._auto_btn,), HELP["auto"])
         self._bind_help((tune_btn,), HELP["settings"])
         self._bind_help((self._version_label,), HELP["version"])
         tk.Frame(root, bg=HAIR, height=1).pack(fill="x")
@@ -3851,12 +3868,13 @@ class Overlay:
         )
 
     def _open_tuning(self) -> None:
-        """⚙ panel: every setting, in four tabs of titled cards.
+        """⚙ panel: every setting, in five tabs of titled cards.
 
-        Alerts       when to alert, jackpot bars, auto travel & buy
-        Map scoring  failure risks, deadly pairings, difficulty rules
-        Searches     live-search presets, reward price pins
-        General      hotkey & sound, fast Chrome, alert pop-up, shop marker, files
+        Alerts       when to alert (alert + jackpot bars, one table), tiers, sounds
+        Travel       hotkeys, auto travel & buy, shop marker
+        Map scoring  running cost, failure risks, deadly pairings, difficulty rules
+        Searches     live-search presets, fast Chrome, reward price pins
+        General      window (always on top, alert pop-up), files
 
         The search box looks through every tab at once: matching rows show
         in their cards, each card titled with the tab it lives on. Every
@@ -4064,14 +4082,67 @@ class Overlay:
 
         # ================================================== tab: Alerts
         tab("Alerts")
+        # One table: a listing alerts when its EV AND its SCORE clear the
+        # Alert row; each jackpot tier is the same two bars, set higher
         heading("When to alert")
-        min_net_e = field(
-            "Alert at EV ≥",
-            _fmt(self._current_min_net),
-            hint="Divines a listing must be expected to make to alert at all,\n"
-            "on top of the SCORE bar: an easy map can reach a high score on a\n"
-            "profit too small to travel for. 0 = score alone decides.",
-            search="threshold min_net profit net expected value",
+        card, r = next_row()
+        bars_head = []
+        for c, text in ((1, "EV ≥"), (2, "SCORE ≥")):
+            lbl = tk.Label(card, text=text, bg=SURFACE, fg=FAINT, font=self._font("ui", 8))
+            lbl.grid(row=r, column=c, sticky="w", padx=(2, 12 if c == 2 else 6))
+            bars_head.append(lbl)
+        sections[-1]["head"].extend(bars_head)
+
+        def tier_row(label: str, hint: str, net: float, yld: float, search: str):
+            card, r = next_row()
+            name = row_label(card, r, label, hint)
+            net_e = self._entry(card, 6)
+            net_e.insert(0, _fmt(net))
+            net_e.grid(row=r, column=1, padx=(2, 6), pady=2, sticky="w")
+            yld_e = self._entry(card, 6)
+            yld_e.insert(0, _fmt(yld))
+            yld_e.grid(row=r, column=2, padx=(0, 12), pady=2, sticky="w")
+            sections[-1]["rows"].append(
+                (f"{label} {hint} {search} ev score net yield".casefold(), [name, net_e, yld_e])
+            )
+            return net_e, yld_e
+
+        min_net_e, thr_e = tier_row(
+            "Alert",
+            "A listing alerts when its EV AND its SCORE clear these.\n"
+            "EV: divines it is expected to make (0 = score alone decides).\n"
+            "SCORE: EV per 100 difficulty, so a 200-difficulty map needs\n"
+            "twice the EV of a 100 one. The highest score is what the\n"
+            "hotkey travels to.",
+            self._current_min_net,
+            self._current_threshold,
+            "alert threshold min_net min_yield profit expected value",
+        )
+        jp_net_e, jp_yield_e = tier_row(
+            "Jackpot",
+            "A listing is a JACKPOT when its EV AND its score both\n"
+            "clear these bars: it gets a magenta banner and frame and\n"
+            "becomes the hotkey's top pick.",
+            self._jackpot_net,
+            self._jackpot_yield,
+            "jackpot",
+        )
+        sjp_net_e, sjp_yield_e = tier_row(
+            "Super jackpot",
+            "The tier above: a jackpot that ALSO clears these bars gets a\n"
+            "gold banner and frame, its own alarm sound, and outranks a jackpot.",
+            self._super_net,
+            self._super_yield,
+            "super jackpot",
+        )
+        mjp_net_e, mjp_yield_e = tier_row(
+            "Super mega jackpot",
+            "The top tier: a super jackpot that ALSO clears these bars gets\n"
+            "a cyan banner and frame, its own bigger fanfare, and outranks\n"
+            "every other alert.",
+            self._mega_net,
+            self._mega_yield,
+            "super mega jackpot",
         )
         void_e = field(
             "Void maps: alert at EV ≥",
@@ -4081,21 +4152,7 @@ class Overlay:
             "divines of EV to alert. 0 = the same bars as any other map.",
             search="void min_net threshold sent to the void",
         )
-        thr_e = field(
-            "Alert at SCORE ≥",
-            _fmt(self._current_threshold),
-            hint="SCORE = EV in divine per 100 difficulty. A 200-difficulty map\n"
-            "needs twice the EV of a 100 one to reach the same score.\n"
-            "Highest score is also what the hotkey travels to.",
-            search="threshold min_yield yield",
-        )
-        flat_e = field(
-            "Running cost (div)",
-            _fmt(self._current_running_cost),
-            hint="Taken off every listing BEFORE EV and Score are computed: it\n"
-            "accounts for loss on selling and the time spent running the map.\n"
-            "Recommended value is 1.",
-        )
+        caption("Each tier needs both bars (e.g. +80d EV at score 144).")
         end_card()
 
         # Which tiers alert at all: one toggle per tier, saved at once
@@ -4142,442 +4199,8 @@ class Overlay:
         )
         end_card()
 
-        # Opt-in automation: travel by itself, and optionally click the item
-        # at Faustus. Off by default; the app's normal posture stays one user
-        # input = one server action.
-        heading("Auto travel & buy")
-        auto_state = [self._auto.enabled]
-        card, r = next_row()
-        auto_hint = (
-            "Opt-in automation, off by default. This is the master switch:\n"
-            "while it is off nothing travels by itself, even with tiers ticked.\n"
-            "Ticking a tier or turning Buy on below also turns it on."
-        )
-        auto_name = row_label(card, r, "Enable auto travel (master)", auto_hint)
-        auto_btn = tk.Label(card, bg=BOX, font=self._font("ui", 9), padx=8, cursor="hand2")
-
-        def show_auto_toggle() -> None:
-            on = auto_state[0]
-            auto_btn.config(text="☑ On" if on else "☐ Off", fg=GOOD if on else DIM)
-            auto_status.config(
-                text=(
-                    "ON: matching alerts travel without a key press."
-                    if on
-                    else "OFF: nothing travels by itself. Turn this on "
-                    "(or tick a tier / Buy below)."
-                ),
-                fg=GOOD if on else BAD,
-            )
-
-        def toggle_auto(_event=None) -> None:
-            auto_state[0] = not auto_state[0]
-            show_auto_toggle()
-            collect(save=True)
-
-        auto_btn.bind("<Button-1>", toggle_auto)
-        auto_btn.grid(row=r, column=1, columnspan=2, padx=(2, 12), pady=2, sticky="w")
-        self._auto_toggle = (auto_btn, toggle_auto)  # for tests
-        sections[-1]["rows"].append(
-            (
-                f"auto travel {auto_hint} automation automatic master switch".casefold(),
-                [auto_name, auto_btn],
-            )
-        )
-        card, r = next_row()
-        auto_status = tk.Label(
-            card,
-            text="",
-            bg=SURFACE,
-            font=self._font("ui", 8),
-            anchor="w",
-            justify="left",
-        )
-        auto_status.grid(row=r, column=0, columnspan=3, sticky="w", padx=12, pady=(0, 2))
-        sections[-1]["rows"].append(("auto travel status off on", [auto_status]))
-        show_auto_toggle()
-        auto_tier_btns: dict[str, tk.Label] = {}
-        auto_tiers_hint = (
-            "Tiers that auto-travel even when the EV bar below is not met.\n"
-            "Ticking none leaves the EV bar in sole charge."
-        )
-
-        def show_auto_tiers() -> None:
-            for tier, btn in auto_tier_btns.items():
-                on = tier in self._auto.tiers
-                btn.config(text=("☑ " if on else "☐ ") + TIER_NAMES[tier], fg=GOOD if on else DIM)
-
-        def toggle_auto_tier(tier: str) -> None:
-            before = set(self._auto.tiers)
-            tiers = before ^ {tier}
-            self._auto = replace(self._auto, tiers=tuple(t for t in ALERT_TIERS if t in tiers))
-            if tiers - before and not auto_state[0]:
-                auto_state[0] = True  # ticking a tier is a request to use it
-                show_auto_toggle()
-            show_auto_tiers()
-            collect(save=True)
-
-        card, r = next_row()
-        auto_tiers_name = row_label(card, r, "Auto travel tiers", auto_tiers_hint)
-        auto_tiers_box = tk.Frame(card, bg=SURFACE)
-        auto_tiers_box.grid(row=r, column=1, columnspan=2, padx=(2, 12), pady=2, sticky="w")
-        for i, tier in enumerate(ALERT_TIERS):
-            btn = tk.Label(auto_tiers_box, bg=BOX, font=self._font("ui", 9), padx=6, cursor="hand2")
-            btn.grid(row=i // 2, column=i % 2, padx=(0, 4), pady=(0, 3), sticky="w")
-            btn.bind("<Button-1>", lambda e, t=tier: toggle_auto_tier(t))
-            auto_tier_btns[tier] = btn
-        show_auto_tiers()
-        self._auto_tier_toggles = (auto_tier_btns, toggle_auto_tier)  # for tests
-        sections[-1]["rows"].append(
-            (
-                f"auto travel tiers {auto_tiers_hint} normal jackpot super mega".casefold(),
-                [auto_tiers_name, auto_tiers_box],
-            )
-        )
-        auto_min_ev_e = field(
-            "Auto travel at EV ≥",
-            _fmt(self._auto.min_ev),
-            hint="Divines. 0 turns the EV rule off, leaving the ticked tiers\n"
-            "in charge. An alert matching EITHER rule travels by itself.",
-            search="auto travel ev threshold automatic minimum",
-        )
-        auto_cooldown_e = field(
-            "Auto travel cooldown (s)",
-            _fmt(self._auto.cooldown_s),
-            hint="At most one automatic travel per this many seconds, however\n"
-            "many listings arrive. A safety brake, not a queue.",
-            search="auto travel cooldown rate limit automatic",
-        )
-        auto_buy_state = [self._auto.buy]
-        card, r = next_row()
-        auto_buy_hint = (
-            "After an automatic travel, Ctrl+left-click the item's cell in\n"
-            "Faustus' Merchant window. It repeats every interval for the\n"
-            "configured time, then types /hideout. Uses the Shop marker's\n"
-            "calibrated grid and needs PoE's client log."
-        )
-        auto_buy_name = row_label(card, r, "Buy at Faustus after auto travel", auto_buy_hint)
-        auto_buy_btn = tk.Label(card, bg=BOX, font=self._font("ui", 9), padx=8, cursor="hand2")
-
-        def show_auto_buy_toggle() -> None:
-            on = auto_buy_state[0]
-            auto_buy_btn.config(text="☑ On" if on else "☐ Off", fg=GOOD if on else DIM)
-
-        def toggle_auto_buy(_event=None) -> None:
-            auto_buy_state[0] = not auto_buy_state[0]
-            if auto_buy_state[0] and not auto_state[0]:
-                auto_state[0] = True  # buying implies travelling
-                show_auto_toggle()
-            show_auto_buy_toggle()
-            collect(save=True)
-
-        show_auto_buy_toggle()
-        auto_buy_btn.bind("<Button-1>", toggle_auto_buy)
-        auto_buy_btn.grid(row=r, column=1, columnspan=2, padx=(2, 12), pady=2, sticky="w")
-        self._auto_buy_toggle = (auto_buy_btn, toggle_auto_buy)  # for tests
-        sections[-1]["rows"].append(
-            (
-                f"buy at faustus after auto travel {auto_buy_hint} purchase".casefold(),
-                [auto_buy_name, auto_buy_btn],
-            )
-        )
-        auto_buy_delay_e = field(
-            "Auto buy delay (s)",
-            _fmt(self._auto.buy_delay_s),
-            hint="Wait after the hideout starts loading before clicking its\n"
-            "cell. The loading screen is about a second; 0 is treated as 1.5.\n"
-            "3 (the default) is safer.",
-            search="auto buy delay purchase hideout loading",
-        )
-        auto_buy_interval_e = field(
-            "Auto buy click interval (s)",
-            _fmt(self._auto.buy_click_interval_s),
-            hint="How often the Ctrl+left click repeats while buying.\n"
-            "0.5 = twice a second. Minimum 0.1.",
-            search="auto buy click interval spam repeat frequency",
-        )
-        auto_return_after_e = field(
-            "Return to hideout after (s)",
-            _fmt(self._auto.return_after_s),
-            hint="Counted from the FIRST click: keep clicking this long, then\n"
-            "type /hideout. 0 = one click and no return.",
-            search="auto return hideout /hideout seconds",
-        )
-        caption(
-            "Opt-in automation: it can travel, spam Ctrl+click and type\n"
-            "/hideout in the game without you. All of it is off by default."
-        )
-        end_card()
-
-        # Jackpots: a 2x2 grid (tier x bar) - the same two bars per tier,
-        # so they read as a table rather than four unrelated rows
-        heading("Jackpots")
-        card, r = next_row()
-        bars_head = []
-        for c, text in ((1, "EV ≥"), (2, "SCORE ≥")):
-            lbl = tk.Label(card, text=text, bg=SURFACE, fg=FAINT, font=self._font("ui", 8))
-            lbl.grid(row=r, column=c, sticky="w", padx=(2, 12 if c == 2 else 6))
-            bars_head.append(lbl)
-        sections[-1]["head"].extend(bars_head)
-
-        def tier_row(label: str, hint: str, net: float, yld: float, search: str):
-            card, r = next_row()
-            name = row_label(card, r, label, hint)
-            net_e = self._entry(card, 6)
-            net_e.insert(0, _fmt(net))
-            net_e.grid(row=r, column=1, padx=(2, 6), pady=2, sticky="w")
-            yld_e = self._entry(card, 6)
-            yld_e.insert(0, _fmt(yld))
-            yld_e.grid(row=r, column=2, padx=(0, 12), pady=2, sticky="w")
-            sections[-1]["rows"].append(
-                (f"{label} {hint} {search} ev score net yield".casefold(), [name, net_e, yld_e])
-            )
-            return net_e, yld_e
-
-        jp_net_e, jp_yield_e = tier_row(
-            "Jackpot",
-            "A listing is a JACKPOT when its EV AND its score both\n"
-            "clear these bars: it gets a magenta banner and frame and\n"
-            "becomes the hotkey's top pick.",
-            self._jackpot_net,
-            self._jackpot_yield,
-            "jackpot",
-        )
-        sjp_net_e, sjp_yield_e = tier_row(
-            "Super jackpot",
-            "The tier above: a jackpot that ALSO clears these bars gets a\n"
-            "gold banner and frame, its own alarm sound, and outranks a jackpot.",
-            self._super_net,
-            self._super_yield,
-            "super jackpot",
-        )
-        mjp_net_e, mjp_yield_e = tier_row(
-            "Super mega jackpot",
-            "The top tier: a super jackpot that ALSO clears these bars gets\n"
-            "a cyan banner and frame, its own bigger fanfare, and outranks\n"
-            "every other alert.",
-            self._mega_net,
-            self._mega_yield,
-            "super mega jackpot",
-        )
-        caption("Each tier needs both bars (e.g. +80d EV at score 144).")
-        end_card()
-
-        # ================================================== tab: Map scoring
-        tab("Map scoring")
-        # Failure risks, in percent. A failed map loses what you paid, so
-        # these turn net into an expected value.
-        risk_entries: dict[str, tk.Entry] = {}
-        if sc.risks:
-            heading("Failure risks", "Fail %")
-            caption(
-                "Chance the map fails, losing what you paid for it:\n"
-                "EV = (1 − fail) × market − price − running cost.\n"
-                "100 = never worth buying; 0 = ignore the risk."
-            )
-            for risk in sc.risks:
-                risk_entries[risk.label] = field(
-                    risk.label, _fmt(round(risk.fail_chance * 100, 2)), hint=risk.note
-                )
-            end_card()
-
-        # Deadly pairings: separate dict from the rules, so a pairing named
-        # like a rule cannot clobber it
-        pair_entries: dict[str, tk.Entry] = {}
-        if sc.pairings:
-            heading("Deadly pairings", "×")
-            caption("Mods that are far worse together than apart.")
-            for pairing in sc.pairings:
-                pair_entries[pairing.label] = field(
-                    pairing.label, _fmt(pairing.multiplier), hint=pairing.note
-                )
-            end_card()
-
-        # Difficulty. Rules split into two exclusive groups: a rule either
-        # raises the base difficulty (min_base) or multiplies the final
-        # score, never both. Warning-only rules have no number to tune and
-        # are not listed. Alphabetical: there are dozens of them.
-        def by_name(rule):
-            return rule.label.casefold()
-
-        base_rules = sorted((r for r in sc.rules if r.min_base is not None), key=by_name)
-        mult_rules = sorted((r for r in sc.rules if r.multiplier is not None), key=by_name)
-
-        def rule_rows(rules, values) -> None:
-            for rule, value in zip(rules, values, strict=True):
-                entries[rule.label] = field(rule.label, value)
-
-        # base_default belongs here: it is the same kind of number as every
-        # min_base, and they combine as max(base_default, matched min_bases).
-        heading("Base difficulty", "Base")
-        caption("The highest base wins; multipliers then scale it.")
-        base_e = field("Clean map (no mods)", _fmt(sc.base_default), search="base_default")
-        rule_rows(base_rules, [_fmt(r.min_base) for r in base_rules])
-        end_card()
-
-        heading("Difficulty multipliers", "×")
-        rule_rows(mult_rules, [_fmt(r.multiplier) for r in mult_rules])
-        end_card()
-
-        # ================================================== tab: Searches
-        tab("Searches")
-        # a preset's button opens its tabs right away (nothing to save)
-        heading("Live searches")
-        for preset in presets.PRESETS:
-            names = ", ".join(_display_name(x) for x in preset.rewards)
-            button_row(
-                preset.name,
-                f"Open {len(preset.searches)} tabs",
-                f"{preset.blurb}: {names}",
-                "preset live search tabs",
-                lambda p=preset: note.config(text=self._open_preset(p), fg=GOOD),
-            )
-        caption("Opens them in Chrome. Searches already open are skipped.")
-        end_card()
-
-        # Reward prices. A reference price is occasionally just wrong - a
-        # thin unid market, a reward whose listings the average lands badly
-        # on - and every figure downstream inherits the error, so the user
-        # can pin the price they know is right. Session-only on purpose: an
-        # old correction outliving the market that justified it would be
-        # worse than the original error.
-        self._price_entries = {}
-        self._price_labels = {}
-        heading("Reward prices", "Divine")
-        caption("Fix a wrong reference price. Blank = automatic.\nNot saved: cleared on restart.")
-
-        def price_row(entry) -> None:
-            card, r = next_row()
-            name = row_label(card, r, self._price_editor_text(entry))
-            box = self._entry(card, 7)
-            box.insert(0, _fmt(self._price_overrides.get(entry.reward)))
-            box.grid(row=r, column=1, columnspan=2, padx=(2, 12), pady=2, sticky="w")
-            sections[-1]["rows"].append(
-                (f"{_display_name(entry.reward)} price pin".casefold(), [name, box])
-            )
-            self._price_entries[entry.reward] = box
-            self._price_labels[entry.reward] = name
-
-        if self._reward_prices:
-            for entry in self._reward_prices:
-                price_row(entry)
-        else:
-            caption("No live searches connected yet.")
-        end_card()
-
-        # ================================================== tab: General
-        tab("General")
-        heading("Hotkey & sound")
-        combo_e = field(
-            "Hotkey combo",
-            self._current_combo,
-            width=16,
-            hint="A key or combo (f5, ctrl+t), or a mouse button:\n"
-            "mouse3 (middle), mouse4 / mouse5 (side buttons).",
-            search="key travel mouse button side",
-        )
-        second_e = field(
-            "Second hotkey",
-            self._second_combo,
-            width=16,
-            hint="Another key that does exactly what the hotkey does:\n"
-            "one press, one travel. A mouse button works too\n"
-            "(mouse3, mouse4, mouse5). Empty = none.",
-            search="key travel teleport secondary alternate extra mouse button side",
-        )
-        self._hotkey_fields = (combo_e, second_e)  # for tests
-        # a toggle, not a typed value: applies and saves on click
-        raise_state = [self._raise_on_hotkey]
-        card, r = next_row()
-        raise_hint = (
-            "Every hotkey press also brings this window to the front,\n"
-            "restoring it if minimized. The game keeps the keyboard."
-        )
-        raise_name = row_label(card, r, "Bring overlay to front on press", raise_hint)
-        raise_btn = tk.Label(card, bg=BOX, font=self._font("ui", 9), padx=8, cursor="hand2")
-
-        def show_raise() -> None:
-            on = raise_state[0]
-            raise_btn.config(text="☑ On" if on else "☐ Off", fg=GOOD if on else DIM)
-
-        def toggle_raise(_event=None) -> None:
-            raise_state[0] = not raise_state[0]
-            show_raise()
-            collect(save=True)
-
-        show_raise()
-        raise_btn.bind("<Button-1>", toggle_raise)
-        raise_btn.grid(row=r, column=1, columnspan=2, padx=(2, 12), pady=2, sticky="w")
-        self._raise_toggle = (raise_btn, toggle_raise)  # for tests
-        sections[-1]["rows"].append(
-            (
-                f"bring overlay to front on press {raise_hint} raise window focus".casefold(),
-                [raise_name, raise_btn],
-            )
-        )
-        # same kind of toggle: applies and saves on click
-        top_state = [self._always_on_top]
-        card, r = next_row()
-        top_hint = (
-            "On: this window stays above every other window, the\n"
-            "game included. Off: clicking the game or any other\n"
-            "window puts it behind. An alert pop-up or the hotkey\n"
-            "still brings it forward, without taking the keyboard."
-        )
-        top_name = row_label(card, r, "Always on top", top_hint)
-        top_btn = tk.Label(card, bg=BOX, font=self._font("ui", 9), padx=8, cursor="hand2")
-
-        def show_top() -> None:
-            on = top_state[0]
-            top_btn.config(text="☑ On" if on else "☐ Off", fg=GOOD if on else DIM)
-
-        def toggle_top(_event=None) -> None:
-            top_state[0] = not top_state[0]
-            show_top()
-            collect(save=True)
-
-        show_top()
-        top_btn.bind("<Button-1>", toggle_top)
-        top_btn.grid(row=r, column=1, columnspan=2, padx=(2, 12), pady=2, sticky="w")
-        self._top_toggle = (top_btn, toggle_top)  # for tests
-        sections[-1]["rows"].append(
-            (
-                f"always on top {top_hint} window behind topmost front".casefold(),
-                [top_name, top_btn],
-            )
-        )
-        # Dedicated Chrome profile with anti-throttling flags: the biggest
-        # controllable part of a hidden live-search tab's delay.
-        fast_state = [self._fast_chrome]
-        card, r = next_row()
-        fast_hint = (
-            "Open links and live searches in a dedicated Chrome profile\n"
-            "launched with anti-throttling flags. Hidden trade tabs then fetch\n"
-            "at full speed, which lowers the push-to-fetch part of the\n"
-            "latency. The separate profile needs Tampermonkey and the trade\n"
-            "login set up once; it opens the next time a link is clicked."
-        )
-        fast_name = row_label(card, r, "Fast Chrome (separate profile)", fast_hint)
-        fast_btn = tk.Label(card, bg=BOX, font=self._font("ui", 9), padx=8, cursor="hand2")
-
-        def show_fast() -> None:
-            on = fast_state[0]
-            fast_btn.config(text="☑ On" if on else "☐ Off", fg=GOOD if on else DIM)
-
-        def toggle_fast(_event=None) -> None:
-            fast_state[0] = not fast_state[0]
-            show_fast()
-            collect(save=True)
-
-        show_fast()
-        fast_btn.bind("<Button-1>", toggle_fast)
-        fast_btn.grid(row=r, column=1, columnspan=2, padx=(2, 12), pady=2, sticky="w")
-        self._fast_toggle = (fast_btn, toggle_fast)  # for tests
-        sections[-1]["rows"].append(
-            (
-                f"fast chrome {fast_hint} browser profile latency flags".casefold(),
-                [fast_name, fast_btn],
-            )
-        )
+        # Sounds: what an alert plays, and a preview of each jackpot fanfare
+        heading("Sounds")
         vol_e = field("Alert volume (0 - 1)", _fmt(self._volume), search="sound")
         # three choices, picked by click: applies + saves at once and plays
         # the pick so it can be heard (a click on the current one replays it)
@@ -4660,56 +4283,223 @@ class Overlay:
         )
         end_card()
 
-        # Alert pop-up: for running this window minimized
-        heading("Alert pop-up")
-        popup_state = [self._popup_enabled]
-        card, r = next_row()
-        popup_hint = (
-            "While this window is minimized, an alert brings it back\n"
-            "showing only the alert card, see-through, without taking\n"
-            "the keyboard from the game. The teleport hotkey opens the\n"
-            "whole window; the close key below minimizes it again."
+        # ================================================== tab: Travel
+        tab("Travel")
+        heading("Hotkeys")
+        combo_e = field(
+            "Hotkey combo",
+            self._current_combo,
+            width=16,
+            hint="A key or combo (f5, ctrl+t), or a mouse button:\n"
+            "mouse3 (middle), mouse4 / mouse5 (side buttons).",
+            search="key travel mouse button side",
         )
-        popup_name = row_label(card, r, "Pop up on alert when minimized", popup_hint)
-        popup_btn = tk.Label(card, bg=BOX, font=self._font("ui", 9), padx=8, cursor="hand2")
+        second_e = field(
+            "Second hotkey",
+            self._second_combo,
+            width=16,
+            hint="Another key that does exactly what the hotkey does:\n"
+            "one press, one travel. A mouse button works too\n"
+            "(mouse3, mouse4, mouse5). Empty = none.",
+            search="key travel teleport secondary alternate extra mouse button side",
+        )
+        self._hotkey_fields = (combo_e, second_e)  # for tests
+        # a toggle, not a typed value: applies and saves on click
+        raise_state = [self._raise_on_hotkey]
+        card, r = next_row()
+        raise_hint = (
+            "Every hotkey press also brings this window to the front,\n"
+            "restoring it if minimized. The game keeps the keyboard."
+        )
+        raise_name = row_label(card, r, "Bring overlay to front on press", raise_hint)
+        raise_btn = tk.Label(card, bg=BOX, font=self._font("ui", 9), padx=8, cursor="hand2")
 
-        def show_popup_toggle() -> None:
-            on = popup_state[0]
-            popup_btn.config(text="☑ On" if on else "☐ Off", fg=GOOD if on else DIM)
+        def show_raise() -> None:
+            on = raise_state[0]
+            raise_btn.config(text="☑ On" if on else "☐ Off", fg=GOOD if on else DIM)
 
-        def toggle_popup(_event=None) -> None:
-            popup_state[0] = not popup_state[0]
-            show_popup_toggle()
+        def toggle_raise(_event=None) -> None:
+            raise_state[0] = not raise_state[0]
+            show_raise()
             collect(save=True)
 
-        show_popup_toggle()
-        popup_btn.bind("<Button-1>", toggle_popup)
-        popup_btn.grid(row=r, column=1, columnspan=2, padx=(2, 12), pady=2, sticky="w")
-        self._popup_toggle = (popup_btn, toggle_popup)  # for tests
+        show_raise()
+        raise_btn.bind("<Button-1>", toggle_raise)
+        raise_btn.grid(row=r, column=1, columnspan=2, padx=(2, 12), pady=2, sticky="w")
+        self._raise_toggle = (raise_btn, toggle_raise)  # for tests
         sections[-1]["rows"].append(
             (
-                f"pop up on alert when minimized {popup_hint} popup window".casefold(),
-                [popup_name, popup_btn],
+                f"bring overlay to front on press {raise_hint} raise window focus".casefold(),
+                [raise_name, raise_btn],
             )
         )
-        opacity_e = field(
-            "Pop-up opacity (%)",
-            _fmt(round(self._popup_opacity * 100)),
-            hint=f"{POPUP_MIN_OPACITY * 100:.0f} - 100. 100 = solid. The whole window is\n"
-            "solid again once the hotkey opens it.",
-            search="popup transparent transparency alpha see-through",
+        end_card()
+
+        # Opt-in automation: travel by itself, and optionally click the item
+        # at Faustus. Off by default; the app's normal posture stays one user
+        # input = one server action.
+        heading("Auto travel & buy")
+        card, r = next_row()
+        auto_hint = (
+            "Opt-in automation, off by default. This is the master switch:\n"
+            "while it is off nothing travels by itself, even with tiers ticked.\n"
+            "Ticking a tier or turning Buy on below also turns it on."
         )
-        popup_key_e = field(
-            "Close pop-up key",
-            self._popup_key,
-            width=16,
-            hint="Minimizes the pop-up when you'd rather not travel.\n"
-            "Acts only while the pop-up shows, and the game still\n"
-            "gets the key. A mouse button works too (mouse4).\n"
-            "Empty = no key.",
-            search="popup dismiss minimize hide esc escape hotkey mouse",
+        auto_name = row_label(card, r, "Enable auto travel (master)", auto_hint)
+        auto_btn = tk.Label(card, bg=BOX, font=self._font("ui", 9), padx=8, cursor="hand2")
+
+        def show_auto_toggle() -> None:
+            on = self._auto.enabled
+            auto_btn.config(text="☑ On" if on else "☐ Off", fg=GOOD if on else DIM)
+            auto_status.config(
+                text=(
+                    "ON: matching alerts travel without a key press."
+                    if on
+                    else "OFF: nothing travels by itself. Turn this on "
+                    "(or tick a tier / Buy below)."
+                ),
+                fg=GOOD if on else BAD,
+            )
+
+        def toggle_auto(_event=None) -> None:
+            self._auto = replace(self._auto, enabled=not self._auto.enabled)
+            show_auto_toggle()
+            collect(save=True)
+
+        auto_btn.bind("<Button-1>", toggle_auto)
+        auto_btn.grid(row=r, column=1, columnspan=2, padx=(2, 12), pady=2, sticky="w")
+        self._auto_toggle = (auto_btn, toggle_auto)  # for tests
+        self._refresh_auto_panel = lambda: show_auto_toggle()  # the strip button
+        sections[-1]["rows"].append(
+            (
+                f"auto travel {auto_hint} automation automatic master switch".casefold(),
+                [auto_name, auto_btn],
+            )
         )
-        self._popup_fields = (opacity_e, popup_key_e)  # for tests
+        card, r = next_row()
+        auto_status = tk.Label(
+            card,
+            text="",
+            bg=SURFACE,
+            font=self._font("ui", 8),
+            anchor="w",
+            justify="left",
+        )
+        auto_status.grid(row=r, column=0, columnspan=3, sticky="w", padx=12, pady=(0, 2))
+        sections[-1]["rows"].append(("auto travel status off on", [auto_status]))
+        show_auto_toggle()
+        auto_tier_btns: dict[str, tk.Label] = {}
+        auto_tiers_hint = (
+            "Tiers that auto-travel even when the EV bar below is not met.\n"
+            "Ticking none leaves the EV bar in sole charge."
+        )
+
+        def show_auto_tiers() -> None:
+            for tier, btn in auto_tier_btns.items():
+                on = tier in self._auto.tiers
+                btn.config(text=("☑ " if on else "☐ ") + TIER_NAMES[tier], fg=GOOD if on else DIM)
+
+        def toggle_auto_tier(tier: str) -> None:
+            before = set(self._auto.tiers)
+            tiers = before ^ {tier}
+            self._auto = replace(self._auto, tiers=tuple(t for t in ALERT_TIERS if t in tiers))
+            if tiers - before and not self._auto.enabled:
+                # ticking a tier is a request to use it
+                self._auto = replace(self._auto, enabled=True)
+                show_auto_toggle()
+            show_auto_tiers()
+            collect(save=True)
+
+        card, r = next_row()
+        auto_tiers_name = row_label(card, r, "Auto travel tiers", auto_tiers_hint)
+        auto_tiers_box = tk.Frame(card, bg=SURFACE)
+        auto_tiers_box.grid(row=r, column=1, columnspan=2, padx=(2, 12), pady=2, sticky="w")
+        for i, tier in enumerate(ALERT_TIERS):
+            btn = tk.Label(auto_tiers_box, bg=BOX, font=self._font("ui", 9), padx=6, cursor="hand2")
+            btn.grid(row=i // 2, column=i % 2, padx=(0, 4), pady=(0, 3), sticky="w")
+            btn.bind("<Button-1>", lambda e, t=tier: toggle_auto_tier(t))
+            auto_tier_btns[tier] = btn
+        show_auto_tiers()
+        self._auto_tier_toggles = (auto_tier_btns, toggle_auto_tier)  # for tests
+        sections[-1]["rows"].append(
+            (
+                f"auto travel tiers {auto_tiers_hint} normal jackpot super mega".casefold(),
+                [auto_tiers_name, auto_tiers_box],
+            )
+        )
+        auto_min_ev_e = field(
+            "Auto travel at EV ≥",
+            _fmt(self._auto.min_ev),
+            hint="Divines. 0 turns the EV rule off, leaving the ticked tiers\n"
+            "in charge. An alert matching EITHER rule travels by itself.",
+            search="auto travel ev threshold automatic minimum",
+        )
+        auto_cooldown_e = field(
+            "Auto travel cooldown (s)",
+            _fmt(self._auto.cooldown_s),
+            hint="At most one automatic travel per this many seconds, however\n"
+            "many listings arrive. A safety brake, not a queue.",
+            search="auto travel cooldown rate limit automatic",
+        )
+        auto_buy_state = [self._auto.buy]
+        card, r = next_row()
+        auto_buy_hint = (
+            "After an automatic travel, Ctrl+left-click the item's cell in\n"
+            "Faustus' Merchant window. It repeats every interval for the\n"
+            "configured time, then types /hideout. Uses the Shop marker's\n"
+            "calibrated grid and needs PoE's client log."
+        )
+        auto_buy_name = row_label(card, r, "Buy at Faustus after auto travel", auto_buy_hint)
+        auto_buy_btn = tk.Label(card, bg=BOX, font=self._font("ui", 9), padx=8, cursor="hand2")
+
+        def show_auto_buy_toggle() -> None:
+            on = auto_buy_state[0]
+            auto_buy_btn.config(text="☑ On" if on else "☐ Off", fg=GOOD if on else DIM)
+
+        def toggle_auto_buy(_event=None) -> None:
+            auto_buy_state[0] = not auto_buy_state[0]
+            if auto_buy_state[0] and not self._auto.enabled:
+                self._auto = replace(self._auto, enabled=True)  # buying implies travelling
+                show_auto_toggle()
+            show_auto_buy_toggle()
+            collect(save=True)
+
+        show_auto_buy_toggle()
+        auto_buy_btn.bind("<Button-1>", toggle_auto_buy)
+        auto_buy_btn.grid(row=r, column=1, columnspan=2, padx=(2, 12), pady=2, sticky="w")
+        self._auto_buy_toggle = (auto_buy_btn, toggle_auto_buy)  # for tests
+        sections[-1]["rows"].append(
+            (
+                f"buy at faustus after auto travel {auto_buy_hint} purchase".casefold(),
+                [auto_buy_name, auto_buy_btn],
+            )
+        )
+        auto_buy_delay_e = field(
+            "Auto buy delay (s)",
+            _fmt(self._auto.buy_delay_s),
+            hint="Wait after the hideout starts loading before clicking its\n"
+            "cell. The loading screen is about a second; 0 is treated as 1.5.\n"
+            "3 (the default) is safer.",
+            search="auto buy delay purchase hideout loading",
+        )
+        auto_buy_interval_e = field(
+            "Auto buy click interval (s)",
+            _fmt(self._auto.buy_click_interval_s),
+            hint="How often the Ctrl+left click repeats while buying.\n"
+            "0.5 = twice a second. Minimum 0.1.",
+            search="auto buy click interval spam repeat frequency",
+        )
+        auto_return_after_e = field(
+            "Return to hideout after (s)",
+            _fmt(self._auto.return_after_s),
+            hint="Counted from the FIRST click: keep clicking this long, then\n"
+            "type /hideout. 0 = one click and no return.",
+            search="auto return hideout /hideout seconds",
+        )
+        caption(
+            "Opt-in automation: it can travel, spam Ctrl+click and type\n"
+            "/hideout in the game without you. All of it is off by default."
+        )
         end_card()
 
         # In-game shop marker: its own file (shop_overlay.yaml) and its own
@@ -4841,6 +4631,239 @@ class Overlay:
             box.bind("<KeyRelease>", schedule_shop_save)
         end_card()
 
+        # ================================================== tab: Map scoring
+        tab("Map scoring")
+        # What running a map costs: taken off every listing before EV
+        heading("Costs")
+        flat_e = field(
+            "Running cost (div)",
+            _fmt(self._current_running_cost),
+            hint="Taken off every listing BEFORE EV and Score are computed: it\n"
+            "accounts for loss on selling and the time spent running the map.\n"
+            "Recommended value is 1.",
+        )
+        end_card()
+
+        # Failure risks, in percent. A failed map loses what you paid, so
+        # these turn net into an expected value.
+        risk_entries: dict[str, tk.Entry] = {}
+        if sc.risks:
+            heading("Failure risks", "Fail %")
+            caption(
+                "Chance the map fails, losing what you paid for it:\n"
+                "EV = (1 − fail) × market − price − running cost.\n"
+                "100 = never worth buying; 0 = ignore the risk."
+            )
+            for risk in sc.risks:
+                risk_entries[risk.label] = field(
+                    risk.label, _fmt(round(risk.fail_chance * 100, 2)), hint=risk.note
+                )
+            end_card()
+
+        # Deadly pairings: separate dict from the rules, so a pairing named
+        # like a rule cannot clobber it
+        pair_entries: dict[str, tk.Entry] = {}
+        if sc.pairings:
+            heading("Deadly pairings", "×")
+            caption("Mods that are far worse together than apart.")
+            for pairing in sc.pairings:
+                pair_entries[pairing.label] = field(
+                    pairing.label, _fmt(pairing.multiplier), hint=pairing.note
+                )
+            end_card()
+
+        # Difficulty. Rules split into two exclusive groups: a rule either
+        # raises the base difficulty (min_base) or multiplies the final
+        # score, never both. Warning-only rules have no number to tune and
+        # are not listed. Alphabetical: there are dozens of them.
+        def by_name(rule):
+            return rule.label.casefold()
+
+        base_rules = sorted((r for r in sc.rules if r.min_base is not None), key=by_name)
+        mult_rules = sorted((r for r in sc.rules if r.multiplier is not None), key=by_name)
+
+        def rule_rows(rules, values) -> None:
+            for rule, value in zip(rules, values, strict=True):
+                entries[rule.label] = field(rule.label, value)
+
+        # base_default belongs here: it is the same kind of number as every
+        # min_base, and they combine as max(base_default, matched min_bases).
+        heading("Base difficulty", "Base")
+        caption("The highest base wins; multipliers then scale it.")
+        base_e = field("Clean map (no mods)", _fmt(sc.base_default), search="base_default")
+        rule_rows(base_rules, [_fmt(r.min_base) for r in base_rules])
+        end_card()
+
+        heading("Difficulty multipliers", "×")
+        rule_rows(mult_rules, [_fmt(r.multiplier) for r in mult_rules])
+        end_card()
+
+        # ================================================== tab: Searches
+        tab("Searches")
+        # a preset's button opens its tabs right away (nothing to save)
+        heading("Live searches")
+        for preset in presets.PRESETS:
+            names = ", ".join(_display_name(x) for x in preset.rewards)
+            button_row(
+                preset.name,
+                f"Open {len(preset.searches)} tabs",
+                f"{preset.blurb}: {names}",
+                "preset live search tabs",
+                lambda p=preset: note.config(text=self._open_preset(p), fg=GOOD),
+            )
+        # Dedicated Chrome profile with anti-throttling flags: the biggest
+        # controllable part of a hidden live-search tab's delay.
+        fast_state = [self._fast_chrome]
+        card, r = next_row()
+        fast_hint = (
+            "Open links and live searches in a dedicated Chrome profile\n"
+            "launched with anti-throttling flags. Hidden trade tabs then fetch\n"
+            "at full speed, which lowers the push-to-fetch part of the\n"
+            "latency. The separate profile needs Tampermonkey and the trade\n"
+            "login set up once; it opens the next time a link is clicked."
+        )
+        fast_name = row_label(card, r, "Fast Chrome (separate profile)", fast_hint)
+        fast_btn = tk.Label(card, bg=BOX, font=self._font("ui", 9), padx=8, cursor="hand2")
+
+        def show_fast() -> None:
+            on = fast_state[0]
+            fast_btn.config(text="☑ On" if on else "☐ Off", fg=GOOD if on else DIM)
+
+        def toggle_fast(_event=None) -> None:
+            fast_state[0] = not fast_state[0]
+            show_fast()
+            collect(save=True)
+
+        show_fast()
+        fast_btn.bind("<Button-1>", toggle_fast)
+        fast_btn.grid(row=r, column=1, columnspan=2, padx=(2, 12), pady=2, sticky="w")
+        self._fast_toggle = (fast_btn, toggle_fast)  # for tests
+        sections[-1]["rows"].append(
+            (
+                f"fast chrome {fast_hint} browser profile latency flags".casefold(),
+                [fast_name, fast_btn],
+            )
+        )
+        caption("Opens them in Chrome. Searches already open are skipped.")
+        end_card()
+
+        # Reward prices. A reference price is occasionally just wrong - a
+        # thin unid market, a reward whose listings the average lands badly
+        # on - and every figure downstream inherits the error, so the user
+        # can pin the price they know is right. Session-only on purpose: an
+        # old correction outliving the market that justified it would be
+        # worse than the original error.
+        self._price_entries = {}
+        self._price_labels = {}
+        heading("Reward prices", "Divine")
+        caption("Fix a wrong reference price. Blank = automatic.\nNot saved: cleared on restart.")
+
+        def price_row(entry) -> None:
+            card, r = next_row()
+            name = row_label(card, r, self._price_editor_text(entry))
+            box = self._entry(card, 7)
+            box.insert(0, _fmt(self._price_overrides.get(entry.reward)))
+            box.grid(row=r, column=1, columnspan=2, padx=(2, 12), pady=2, sticky="w")
+            sections[-1]["rows"].append(
+                (f"{_display_name(entry.reward)} price pin".casefold(), [name, box])
+            )
+            self._price_entries[entry.reward] = box
+            self._price_labels[entry.reward] = name
+
+        if self._reward_prices:
+            for entry in self._reward_prices:
+                price_row(entry)
+        else:
+            caption("No live searches connected yet.")
+        end_card()
+
+        # ================================================== tab: General
+        tab("General")
+        # Window: how this window behaves next to the game, and the alert
+        # pop-up for running it minimized
+        heading("Window")
+        # a toggle, not a typed value: applies and saves on click
+        top_state = [self._always_on_top]
+        card, r = next_row()
+        top_hint = (
+            "On: this window stays above every other window, the\n"
+            "game included. Off: clicking the game or any other\n"
+            "window puts it behind. An alert pop-up or the hotkey\n"
+            "still brings it forward, without taking the keyboard."
+        )
+        top_name = row_label(card, r, "Always on top", top_hint)
+        top_btn = tk.Label(card, bg=BOX, font=self._font("ui", 9), padx=8, cursor="hand2")
+
+        def show_top() -> None:
+            on = top_state[0]
+            top_btn.config(text="☑ On" if on else "☐ Off", fg=GOOD if on else DIM)
+
+        def toggle_top(_event=None) -> None:
+            top_state[0] = not top_state[0]
+            show_top()
+            collect(save=True)
+
+        show_top()
+        top_btn.bind("<Button-1>", toggle_top)
+        top_btn.grid(row=r, column=1, columnspan=2, padx=(2, 12), pady=2, sticky="w")
+        self._top_toggle = (top_btn, toggle_top)  # for tests
+        sections[-1]["rows"].append(
+            (
+                f"always on top {top_hint} window behind topmost front".casefold(),
+                [top_name, top_btn],
+            )
+        )
+        # Alert pop-up: for running this window minimized
+        popup_state = [self._popup_enabled]
+        card, r = next_row()
+        popup_hint = (
+            "While this window is minimized, an alert brings it back\n"
+            "showing only the alert card, see-through, without taking\n"
+            "the keyboard from the game. The teleport hotkey opens the\n"
+            "whole window; the close key below minimizes it again."
+        )
+        popup_name = row_label(card, r, "Pop up on alert when minimized", popup_hint)
+        popup_btn = tk.Label(card, bg=BOX, font=self._font("ui", 9), padx=8, cursor="hand2")
+
+        def show_popup_toggle() -> None:
+            on = popup_state[0]
+            popup_btn.config(text="☑ On" if on else "☐ Off", fg=GOOD if on else DIM)
+
+        def toggle_popup(_event=None) -> None:
+            popup_state[0] = not popup_state[0]
+            show_popup_toggle()
+            collect(save=True)
+
+        show_popup_toggle()
+        popup_btn.bind("<Button-1>", toggle_popup)
+        popup_btn.grid(row=r, column=1, columnspan=2, padx=(2, 12), pady=2, sticky="w")
+        self._popup_toggle = (popup_btn, toggle_popup)  # for tests
+        sections[-1]["rows"].append(
+            (
+                f"pop up on alert when minimized {popup_hint} popup window".casefold(),
+                [popup_name, popup_btn],
+            )
+        )
+        opacity_e = field(
+            "Pop-up opacity (%)",
+            _fmt(round(self._popup_opacity * 100)),
+            hint=f"{POPUP_MIN_OPACITY * 100:.0f} - 100. 100 = solid. The whole window is\n"
+            "solid again once the hotkey opens it.",
+            search="popup transparent transparency alpha see-through",
+        )
+        popup_key_e = field(
+            "Close pop-up key",
+            self._popup_key,
+            width=16,
+            hint="Minimizes the pop-up when you'd rather not travel.\n"
+            "Acts only while the pop-up shows, and the game still\n"
+            "gets the key. A mouse button works too (mouse4).\n"
+            "Empty = no key.",
+            search="popup dismiss minimize hide esc escape hotkey mouse",
+        )
+        self._popup_fields = (opacity_e, popup_key_e)  # for tests
+        end_card()
+
         # Files: settings, price cache and logs live in a per-user folder
         # (%LOCALAPPDATA%/ValdoSniper for the exe), out of sight - so say where
         heading("Files")
@@ -4960,7 +4983,7 @@ class Overlay:
         search_e.focus_set()
 
         def collect(save: bool) -> None:
-            from sniper.config import ModScoringConfig, save_scoring_overrides
+            from sniper.config import ModScoringConfig
 
             base_labels = {r.label for r in base_rules}
             mult_labels = {r.label for r in mult_rules}
@@ -5136,7 +5159,6 @@ class Overlay:
             self._set_popup(popup_state[0], new_opacity, new_popup_key)
             new_auto = replace(
                 self._auto,
-                enabled=auto_state[0],
                 buy=auto_buy_state[0],
                 min_ev=new_auto_min_ev,
                 cooldown_s=new_auto_cooldown,
@@ -5144,10 +5166,7 @@ class Overlay:
                 buy_click_interval_s=new_auto_buy_interval,
                 return_after_s=new_auto_return_after,
             )
-            if new_auto != self._auto:
-                self._auto = new_auto
-                if self._on_auto_change is not None:
-                    self._on_auto_change(new_auto)
+            self._apply_auto(new_auto)
             bars = (
                 new_jp_net,
                 new_jp_yield,
@@ -5195,33 +5214,8 @@ class Overlay:
                 self._price_overrides = new_overrides
             self._update_threshold_note()
             self._render_alerts()  # button label carries the hotkey combo
-            if save and self._overrides_path is not None:
-                save_scoring_overrides(
-                    new_config,
-                    self._overrides_path,
-                    min_yield=new_threshold,
-                    min_net=new_min_net,
-                    hotkey_combo=new_combo,
-                    hotkey_secondary=self._second_combo,
-                    alert_volume=new_volume,
-                    running_cost=new_flat,
-                    jackpot_min_net=new_jp_net,
-                    jackpot_min_yield=new_jp_yield,
-                    super_jackpot_min_net=new_sjp_net,
-                    super_jackpot_min_yield=new_sjp_yield,
-                    mega_jackpot_min_net=new_mjp_net,
-                    mega_jackpot_min_yield=new_mjp_yield,
-                    raise_overlay=raise_state[0],
-                    muted_tiers=self._muted_tiers,
-                    sound_style=self._sound_style,
-                    void_min_net=new_void_min_net,
-                    popup_enabled=popup_state[0],
-                    popup_opacity=new_opacity,
-                    popup_key=new_popup_key,
-                    always_on_top=top_state[0],
-                    fast_chrome=fast_state[0],
-                    auto_travel=auto_travel_to_mapping(new_auto),
-                )
+            if save:
+                self._save_overrides()
             # never claim a pinned price was saved: it lives for this session
             # only, and "Saved" would read as a promise the app does not keep
             pinned = len(self._price_overrides)
@@ -5648,6 +5642,68 @@ class Overlay:
     # --------------------------------------------------------- traveled panel
 
     # ----------------------------------------------------------------- sound
+
+    def _show_auto_btn(self) -> None:
+        on = self._auto.enabled
+        self._auto_btn.config(
+            text="AUTO ON" if on else "AUTO OFF",
+            bg=BAD_FILL if on else BOX,
+            fg=PRICE if on else DIM,
+        )
+
+    def _toggle_auto(self) -> None:
+        """Strip button: the same master switch as Settings > Travel > Auto
+        travel & buy. Applies at once and saves."""
+        self._apply_auto(replace(self._auto, enabled=not self._auto.enabled))
+        event("auto_travel_toggled", enabled=self._auto.enabled, source="strip")
+        if (
+            self._refresh_auto_panel is not None
+            and self._tune_window is not None
+            and self._tune_window.winfo_exists()
+        ):
+            self._refresh_auto_panel()
+        self._save_overrides()
+
+    def _apply_auto(self, auto: AutoTravelConfig) -> None:
+        """Make `auto` current: hand it to the app if it differs from what
+        the app last got, and redraw the strip button."""
+        self._auto = auto
+        if auto != self._auto_sent:
+            self._auto_sent = auto
+            if self._on_auto_change is not None:
+                self._on_auto_change(auto)
+        self._show_auto_btn()
+
+    def _save_overrides(self) -> None:
+        """Persist every panel setting as it now stands (scoring_overrides.yaml)."""
+        if self._overrides_path is None:
+            return
+        save_scoring_overrides(
+            self._scoring_config,
+            self._overrides_path,
+            min_yield=self._current_threshold,
+            min_net=self._current_min_net,
+            hotkey_combo=self._current_combo,
+            hotkey_secondary=self._second_combo,
+            alert_volume=self._volume,
+            running_cost=self._current_running_cost,
+            jackpot_min_net=self._jackpot_net,
+            jackpot_min_yield=self._jackpot_yield,
+            super_jackpot_min_net=self._super_net,
+            super_jackpot_min_yield=self._super_yield,
+            mega_jackpot_min_net=self._mega_net,
+            mega_jackpot_min_yield=self._mega_yield,
+            raise_overlay=self._raise_on_hotkey,
+            muted_tiers=self._muted_tiers,
+            sound_style=self._sound_style,
+            void_min_net=self._current_void_min_net,
+            popup_enabled=self._popup_enabled,
+            popup_opacity=self._popup_opacity,
+            popup_key=self._popup_key,
+            always_on_top=self._always_on_top,
+            fast_chrome=self._fast_chrome,
+            auto_travel=auto_travel_to_mapping(self._auto),
+        )
 
     def _toggle_mute(self) -> None:
         self._muted = not self._muted

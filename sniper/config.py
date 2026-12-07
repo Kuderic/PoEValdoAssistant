@@ -50,17 +50,24 @@ RETIRED_FAIL_CHANCES = {  # changed in 1.3.13
 }
 
 
-# Every jackpot bar config.yaml has shipped before 1.3.17's (25/12, 45/15,
-# 80/20). The panel saves all six bars on any save, so these sat pinned in
+# Every jackpot bar config.yaml has shipped before 1.6.1's (25/8, 40/9,
+# 60/10). The panel saves all six bars on any save, so these sat pinned in
 # scoring_overrides.yaml; a saved value equal to one of them is a default
-# nobody chose, and the current default applies.
+# nobody chose, and the current default applies. (A retired value that is
+# the current default again - jackpot score 8 - changes nothing.)
 RETIRED_JACKPOT_BARS = {
     "jackpot_min_net": (10.0, 15.0, 30.0),
-    "jackpot_min_yield": (8.0, 10.0, 50.0),
-    "super_jackpot_min_net": (30.0, 60.0),
-    "super_jackpot_min_yield": (10.0, 20.0, 50.0, 100.0),
-    "mega_jackpot_min_net": (40.0,),
-    # (mega score 20 shipped before too, and is the default again)
+    "jackpot_min_yield": (8.0, 10.0, 12.0, 50.0),
+    "super_jackpot_min_net": (30.0, 45.0, 60.0),
+    "super_jackpot_min_yield": (10.0, 15.0, 20.0, 50.0, 100.0),
+    "mega_jackpot_min_net": (40.0, 80.0),
+    "mega_jackpot_min_yield": (20.0,),
+}
+# The alert bars config.yaml shipped before 1.6.1's (EV 10, score 5), saved
+# by the panel along with everything else: the same rule.
+RETIRED_THRESHOLDS = {
+    "min_yield": (2.0, 2.5, 4.0),
+    "min_net": (7.0,),
 }
 
 
@@ -273,7 +280,7 @@ class AlertsConfig:
     # Jackpot: net AND yield both at or above these (see margin.is_jackpot).
     # Gets its own colour and the hotkey's top slot.
     jackpot_min_net: float = 25.0
-    jackpot_min_yield: float = 12.0
+    jackpot_min_yield: float = 8.0
     # A jackpot plays an alarm once (a super jackpot its own alarm, once)
     # instead of the ordinary alert sound.
     # jackpot_sound empty -> sound.JACKPOT_WAV. Plays at `volume`.
@@ -281,14 +288,14 @@ class AlertsConfig:
     jackpot_sound: str = ""
     # Super jackpot: a jackpot that also clears these higher bars. Outranks
     # a jackpot, gold styling, own alarm (empty -> sound.SUPER_JACKPOT_WAV).
-    super_jackpot_min_net: float = 45.0
-    super_jackpot_min_yield: float = 15.0
+    super_jackpot_min_net: float = 40.0
+    super_jackpot_min_yield: float = 9.0
     super_jackpot_sound: str = ""
     # Super mega jackpot: a super jackpot that also clears these. Outranks
     # everything, cyan styling, its own fanfare (empty ->
     # sound.MEGA_JACKPOT_WAV in the Windows style).
-    mega_jackpot_min_net: float = 80.0
-    mega_jackpot_min_yield: float = 20.0
+    mega_jackpot_min_net: float = 60.0
+    mega_jackpot_min_yield: float = 10.0
     mega_jackpot_sound: str = ""
     # Tiers that do NOT alert (ALERT_TIERS: normal, jackpot, super, mega):
     # still in the recent listings (greyed, "[off]"), but no alert card,
@@ -983,10 +990,9 @@ def load_config(
 
     # settings-panel overrides (saved next to the config) win over config.yaml
     extra = load_extra_overrides(overrides_path)
-    if "min_yield" in extra:
-        thresholds = replace(thresholds, min_yield=float(extra["min_yield"]))
-    if "min_net" in extra:
-        thresholds = replace(thresholds, min_net=float(extra["min_net"]))
+    for key in ("min_yield", "min_net"):
+        if key in extra and not _retired(float(extra[key]), key, RETIRED_THRESHOLDS):
+            thresholds = replace(thresholds, **{key: float(extra[key])})
     if thresholds.min_net < 0:
         raise ConfigError(f"thresholds.min_net must be >= 0, got {thresholds.min_net}")
     if "void_min_net" in extra:
