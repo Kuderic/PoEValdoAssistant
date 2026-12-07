@@ -150,11 +150,14 @@ HELP = {
     ),
     "stopped": (
         "Live search stopped",
-        "The trade site ended this tab's live search: it showed “Live Search retry "
-        "limit exceeded” (it lost the connection and gave up reconnecting) or "
+        "This tab's live search is down: its connection to the trade site closed and "
+        "has not come back for 20 seconds (an expired session, a dropped connection, "
+        "or, with many live tabs open, Chrome holding a background tab back until you "
+        "look at it), or the site showed “Live Search retry limit exceeded” or "
         "“Rate-limiting is active for your account”. The tab stays open and still "
-        "talks to the app, but no new listings will arrive from it. Press F5 in that "
-        "Chrome tab to start the live search again; the bar clears once it is back.",
+        "talks to the app, but no new listings arrive from it. Click that Chrome tab "
+        "to bring it to the front; if the bar stays, press F5 in it. The bar clears "
+        "once the live search is back.",
     ),
     "reload": (
         "Reload this tab",
@@ -1227,33 +1230,33 @@ class Overlay:
         self._reload_hint.pack(fill="x", padx=12, pady=(0, 5))
         self._bind_help((self._reload_bar, self._reload_label, self._reload_hint), HELP["reload"])
 
-        # A tab whose live search the trade site has stopped ("Live Search
-        # retry limit exceeded", or rate-limited): red, because that tab will
-        # never push another listing until it is refreshed - while its
-        # script keeps checking in, so nothing else on screen looks wrong.
+        # A tab whose live search is down (its socket closed and stayed
+        # closed, "Live Search retry limit exceeded", or rate-limited): big
+        # and red, because that tab pushes no listing until it is back -
+        # while its script keeps checking in, so nothing else looks wrong.
         self._dead_bar = tk.Frame(root, bg=BAD_FILL)
         self._dead_label = tk.Label(
             self._dead_bar,
             text="",
             bg=BAD_FILL,
             fg="white",
-            font=self._font("ui", 10, "bold"),
+            font=self._font("ui", 15, "bold"),
             anchor="w",
             justify="left",
             wraplength=490,
         )
-        self._dead_label.pack(fill="x", padx=12, pady=(5, 0))
+        self._dead_label.pack(fill="x", padx=12, pady=(10, 2))
         self._dead_hint = tk.Label(
             self._dead_bar,
             text="",
             bg=BAD_FILL,
             fg="white",
-            font=self._font("ui", 8),
+            font=self._font("ui", 9),
             anchor="w",
             justify="left",
             wraplength=490,
         )
-        self._dead_hint.pack(fill="x", padx=12, pady=(0, 5))
+        self._dead_hint.pack(fill="x", padx=12, pady=(0, 10))
         self._bind_help((self._dead_bar, self._dead_label, self._dead_hint), HELP["stopped"])
         self._dead_tabs: set[str] = set()  # tab ids already announced
 
@@ -3336,31 +3339,54 @@ class Overlay:
         return "PoE's log not found (is the game running?): marks as soon as travel lands."
 
     def _show_dead(self, tabs) -> None:
-        """The red LIVE SEARCH STOPPED bar while any tab's live search is
-        dead; plays the error sound once per tab as it dies."""
+        """The big red LIVE SEARCH STOPPED bar while any tab's live search
+        is down. As a tab goes down: the error sound once, and the window
+        pops up if it is minimized (with the alert pop-up on)."""
         dead = [t for t in tabs if t.get("live_error")]
         new = {t["tab_id"] for t in dead if t.get("tab_id")} - self._dead_tabs
         self._dead_tabs = {t["tab_id"] for t in dead if t.get("tab_id")}
         if not dead:
-            self._dead_bar.pack_forget()
+            if self._dead_bar.winfo_manager():
+                self._dead_bar.pack_forget()
+                self._refit_popup()
             return
-        if new:
-            self._play_sound("error")
         names = _tab_names(dead, len(tabs))
         label = "all tabs" if names == "all" else names
         self._dead_label.config(text=f"⛔  LIVE SEARCH STOPPED  {label}")
-        if all(t["live_error"] == "rate_limited" for t in dead):
+        reasons = {t["live_error"] for t in dead}
+        many = len(dead) > 1
+        tab, it = ("those Chrome tabs", "them") if many else ("that Chrome tab", "it")
+        if reasons == {"rate_limited"}:
             hint = (
                 "The trade site is rate-limiting your account. Wait a minute, then press "
-                "F5 in that Chrome tab."
+                f"F5 in {tab}."
+            )
+        elif reasons == {"socket_closed"}:
+            hint = (
+                f"{'Their connections' if many else 'Its connection'} to the trade site "
+                "closed and did not come back (session expired, connection lost, or too "
+                f"many live tabs open). Click {tab} to bring {it} to the front; if this "
+                f"stays, press F5 in {it} (log in again if your session expired). No "
+                f"listings arrive from {it} until then."
             )
         else:
             hint = (
-                "The trade site gave up reconnecting. Press F5 in that Chrome tab: no "
-                "listings arrive from it until you do."
+                f"The trade site gave up reconnecting. Press F5 in {tab}: no listings "
+                f"arrive from {it} until you do."
             )
         self._dead_hint.config(text=hint)
+        shown = bool(self._dead_bar.winfo_manager())
         self._pack_top_bar(self._dead_bar)
+        if not shown:
+            self._refit_popup()
+        if new:
+            self._play_sound("error")
+            self._popup_on_alert()  # after the bar is packed: it is measured in
+
+    def _refit_popup(self) -> None:
+        """A top bar came or went while the pop-up shows: re-crop it."""
+        if self._popup_full is not None:
+            self._popup_fit()
 
     def _show_reload(self, notes: list[str]) -> None:
         """The amber RELOAD bar, under the status strip, while a tab lags."""

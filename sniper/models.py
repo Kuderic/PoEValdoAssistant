@@ -179,14 +179,19 @@ class Hello:
     # cures a slow tab) from the app reconnecting to a page that stayed open
     page_id: str | None = None
     page_age_s: float | None = None
-    # the page's live search has stopped for good while the tab stays open:
-    # "retry_limit" (the site gave up reconnecting) or "rate_limited" (the
-    # server cut it). None when fine, and from userscripts older than 0.8.6.
+    # the page's live search has stopped while the tab stays open:
+    # "retry_limit" (the site gave up reconnecting), "rate_limited" (the
+    # server cut it), or "socket_closed" (no live socket open for 20 s, which
+    # clears by itself once it reconnects; 0.8.8+). None when fine, and from
+    # userscripts older than 0.8.6.
     live_error: str | None = None
+    # the live socket's last close code (1013 rate-limited, 1012 server
+    # restart), for the logs; None before any close and before 0.8.8
+    live_close_code: int | None = None
 
 
 # live_error values a hello may carry; anything else is ignored
-LIVE_ERRORS = frozenset({"retry_limit", "rate_limited"})
+LIVE_ERRORS = frozenset({"retry_limit", "rate_limited", "socket_closed"})
 
 
 @dataclass(frozen=True)
@@ -248,6 +253,9 @@ def parse_frame(msg: object) -> Frame:
             # isinstance first: an unhashable value would raise in the set test
             live_error=live_error
             if isinstance(live_error := msg.get("live_error"), str) and live_error in LIVE_ERRORS
+            else None,
+            live_close_code=code
+            if isinstance(code := msg.get("live_close_code"), int) and not isinstance(code, bool)
             else None,
         )
 

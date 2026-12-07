@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Valdo Map Sniper - capture & forward
 // @namespace    valdo-sniper
-// @version      0.8.7
+// @version      0.8.8
 // @description  Forwards live-search listings to the local sniper program; clicks Travel to Hideout on command (one command, one click).
 // @match        https://www.pathofexile.com/trade*
 // @grant        none
@@ -100,12 +100,22 @@ const LIVE_ERRORS = [
   { re: /live search retry limit exceeded/i, reason: 'retry_limit' },
   { re: /rate-limiting is active for your account/i, reason: 'rate_limited' },
 ];
+/* The live socket itself: once the page has had no OPEN live socket for this
+   long it is reported as 'socket_closed', without waiting for a toast. After
+   an unexpected close trade.js waits min(10 + attempts*5, 60) s before each
+   retry (30 s on a 1012 server restart) and only toasts "retry limit
+   exceeded" after the 5th failure, minutes later. In those minutes the tab
+   pushes nothing: an expired session, a dropped connection, or a background
+   tab whose retry timer Chrome holds back until the tab is brought to the
+   front (seen with many live tabs open). 20 s lets a blip that the first
+   retry (10 s) fixes pass silently. Clears the moment a socket opens again. */
+const LIVE_DOWN_MS = 20_000;
 
 /* Sent in every hello and logged by the server: a tab keeps running the
    script it loaded with until it is reloaded, so this is the only way to
    tell from logs/ whether a live tab is on a stale userscript.
    KEEP IN SYNC with the @version header above. */
-const SCRIPT_VERSION = '0.8.7';
+const SCRIPT_VERSION = '0.8.8';
 
 const WS_URL = 'ws://127.0.0.1:8765';
 const HEARTBEAT_MS = 30_000;
@@ -343,6 +353,36 @@ class SeenSet {
  * fetch itself (see the `timing` field of new_listing).
  */
 const pushClock = { last: null, count: 0, sockets: 0 };
+/* The page's live sockets: how many are OPEN, and since when none has been
+   (performance.now(); null while one is open, or before the first ever
+   connects). closeCode is the last close's code (1013 = rate-limited, 1012 =
+   server restart). onChange is set by main(). */
+const liveSock = { open: 0, downSince: null, closeCode: null, onChange: null };
+
+function trackLiveSocket(ws) {
+  let wasOpen = false;
+  const changed = () => {
+    try {
+      if (liveSock.onChange) liveSock.onChange();
+    } catch { /* never break the page's socket */ }
+  };
+  ws.addEventListener('open', () => {
+    wasOpen = true;
+    liveSock.open += 1;
+    liveSock.downSince = null;
+    changed();
+  });
+  ws.addEventListener('close', (e) => {
+    if (wasOpen) liveSock.open = Math.max(0, liveSock.open - 1);
+    wasOpen = false;
+    liveSock.closeCode = e.code;
+    // a failed retry (never opened) keeps the outage's original start
+    if (liveSock.open === 0 && liveSock.downSince === null) {
+      liveSock.downSince = performance.now();
+    }
+    changed();
+  });
+}
 /* one id per page load (see hello) */
 const PAGE_ID = Math.random().toString(36).slice(2, 12);
 
@@ -358,6 +398,7 @@ function installPushClock() {
           pushClock.last = performance.now();
           pushClock.count += 1;
         });
+        trackLiveSocket(ws);
       }
     } catch { /* never break the page's socket */ }
     return ws;
@@ -622,7 +663,8 @@ function main() {
   const watchedToastBoxes = new WeakSet();
 
   function checkLiveError() {
-    if (liveError) return;
+    // a toast names the cause more exactly than the closed socket does
+    if (liveError && liveError !== 'socket_closed') return;
     for (const box of document.querySelectorAll(SELECTORS.toastContainer)) {
       for (const toast of box.children) {
         if (seenErrorToasts.has(toast)) continue;
@@ -636,6 +678,38 @@ function main() {
         return;
       }
     }
+  }
+
+  /* 'socket_closed' while this live page has had no OPEN live socket for
+     LIVE_DOWN_MS (see liveSock), cleared as soon as one opens. The close
+     and open events re-check at once; a one-shot timer (not throttled like
+     the 2s interval in a background tab) catches the deadline. */
+  let liveDownTimer = null;
+
+  function checkLiveSocket() {
+    const down =
+      liveSock.downSince !== null &&
+      isLivePage() &&
+      performance.now() - liveSock.downSince >= LIVE_DOWN_MS;
+    if (down && !liveError) {
+      liveError = 'socket_closed';
+      console.warn(`[valdo] live search closed (code ${liveSock.closeCode}) - click or refresh this tab`);
+      hello();
+    } else if (!down && liveError === 'socket_closed') {
+      liveError = null;
+      console.info('[valdo] live search back');
+      hello();
+    }
+  }
+
+  function liveSocketChanged() {
+    clearTimeout(liveDownTimer);
+    liveDownTimer = null;
+    if (liveSock.downSince !== null) {
+      const left = LIVE_DOWN_MS - (performance.now() - liveSock.downSince);
+      liveDownTimer = setTimeout(checkLiveSocket, Math.max(0, left) + 50);
+    }
+    checkLiveSocket();
   }
 
   /** React the moment a toast appears; the 2s sentinel calls this too, to
@@ -670,6 +744,9 @@ function main() {
       search_kind: lastSentKind,
       // the page's live search has stopped (see LIVE_ERRORS); null when fine
       live_error: liveError,
+      // the live socket's last close code (1013 rate-limited, 1012 server
+      // restart); null before any close
+      live_close_code: liveSock.closeCode,
       // false on a plain (non-live) search: the app leaves the tab out of
       // its searches and ignores anything it sends
       live: isLivePage(),
@@ -1053,6 +1130,7 @@ function main() {
       return;
     }
     watchToasts();
+    checkLiveSocket();
     // The search form can render after the first hello: until the tab knows
     // its reward, look again every tick - the dropdown names it without
     // waiting for a result row. Before the container check, because a live
@@ -1261,6 +1339,8 @@ function main() {
   hookNetwork();
   connect();
   watchToasts();
+  liveSock.onChange = liveSocketChanged;
+  liveSocketChanged(); // a socket may have closed before main() ran
 }
 
 if (window.__VALDO_TEST__) {

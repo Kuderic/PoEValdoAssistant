@@ -31,7 +31,7 @@ _ROUTE_CAP = 1000
 # tab silently loses whatever the new version added - new fields simply
 # arrive missing, which reads as a broken feature rather than an old script.
 # KEEP IN SYNC with @version in userscript/valdo-sniper.user.js.
-EXPECTED_USERSCRIPT_VERSION = "0.8.7"
+EXPECTED_USERSCRIPT_VERSION = "0.8.8"
 
 # The app serves its own userscript over plain HTTP on the websocket port, so
 # installing is one click (Tampermonkey intercepts any *.user.js URL) and the
@@ -199,6 +199,17 @@ class SniperServer:
                                 search_id=frame.search_id,
                                 search_reward=frame.search_reward,
                                 reason=frame.live_error,
+                                close_code=frame.live_close_code,
+                            )
+                        elif known:
+                            # a closed socket reconnects by itself; logged so
+                            # the blind window shows in logs/
+                            event(
+                                "live_search_resumed",
+                                tab_id=tab_id,
+                                search_id=frame.search_id,
+                                search_reward=frame.search_reward,
+                                was=was_error,
                             )
                         if known:  # a new tab is announced just below
                             self._notify_tabs()

@@ -274,7 +274,8 @@ silently.
 
 Heartbeat: userscript sends `{"type": "hello", "search_id": ..., "tab_id":
 ..., "search_reward": ..., "search_kind": ..., "live": ..., "version": ...,
-"net_stats": {...}, "page_id": ..., "page_age_s": ..., "live_error": ...}` on connect and every 30s;
+"net_stats": {...}, "page_id": ..., "page_age_s": ..., "live_error": ...,
+"live_close_code": ...}` on connect and every 30s;
 the overlay shows a per-tab connection indicator so a dead tab is visible
 before it costs a snipe. `search_reward` is the majority reward among
 visible rows when there are any (their exact spelling), else the search
@@ -285,8 +286,9 @@ before the first live push arrives. While it is unknown the script looks
 again every 2 s (the form can render after the first hello). `search_kind` is `"valdo"` or `"any"`; absent means
 `"valdo"`, so an older userscript keeps its scored behaviour.
 
-`live_error` is `null`, or `"retry_limit"` / `"rate_limited"` once the page's
-live search has died while the tab stays open. From the site's trade.js:
+`live_error` is `null`, or `"socket_closed"` / `"retry_limit"` /
+`"rate_limited"` once the page's live search has died while the tab stays
+open. From the site's trade.js:
 after 5 failed reconnects `scheduleLiveSearch` shows the toast "Live Search
 retry limit exceeded / Please refresh the page and try again" (timeout 0)
 and calls `cancelLive`; a socket closed with code 1013 shows "Rate-limiting
@@ -296,11 +298,34 @@ snapshot; the toast markup is not, so no inner class is relied on), via a
 MutationObserver plus the 2 s sentinel, and re-hellos at once. The flag
 sticks until a new search is opened in the tab (a refresh reruns the script
 clear); the toast that set it is remembered so it cannot re-fire on that
-next search. The server keeps such a tab listed even if its URL is no longer
-`/live`, logs `live_search_stopped` once, and the overlay shows a red
-LIVE SEARCH STOPPED bar naming the tab, adds `stopped: <tab>` to the tabs
-pill, and plays the Windows error sound once per tab (never a listing
-alert sound, so it cannot be mistaken for a snipe).
+next search.
+
+`"socket_closed"` (0.8.8+) comes from the live socket itself, not a toast:
+the push clock's constructor wrapper also tracks each live socket's
+`open`/`close` events (`liveSock`). Once a `/live` page has had no OPEN live
+socket for `LIVE_DOWN_MS` (20 s), the flag is set and a hello goes out at
+once. A retry that never opens keeps the outage's original start. The close
+and open events re-check immediately, and a one-shot timer catches the
+deadline: unlike the 2 s interval, it is not held back in a background tab.
+The flag clears, with another immediate hello, the moment a live socket
+opens. Why 20 s: after an unexpected close trade.js waits
+`min(10 + attempts*5, 60)` s before each retry (30 s on a 1012 restart) and
+toasts "retry limit exceeded" only after the 5th failure, minutes later.
+In that window the tab pushes nothing: an expired session, a dropped
+connection, or a background tab whose retry Chrome delays until it is
+brought to the front, which happens with many live tabs open. A blip that the
+first retry fixes (10 s) stays silent. A toast reason replaces
+`socket_closed`, never the reverse. `live_close_code` is the last close's
+code (`null` before any), logged with `live_search_stopped`; the server
+also logs `live_search_resumed` when a tab's error clears.
+
+Either way, the server keeps such a tab listed even if its URL is no longer
+`/live`, logs `live_search_stopped` once, and the overlay shows a big red
+LIVE SEARCH STOPPED bar naming the tab (or "all tabs"), with a hint
+for the reason. It also adds `stopped: <tab>` to the tabs pill and plays the
+Windows error sound once per tab as it goes down (never a listing alert
+sound, so it cannot be mistaken for a snipe). If the window is minimized and
+the alert pop-up is on, it pops up as for an alert, cropped to show the bar.
 
 `live` is `false` when the tab is on a plain (non-live) search page — its
 URL does not end in `/live`. Those results were never pushed, so the
