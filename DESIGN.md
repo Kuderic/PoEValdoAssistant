@@ -759,8 +759,18 @@ listing can still be judged after its alert has gone.
   `refresh_timeout`, `refresh_missing`, `retravel_busy` or
   `item_no_longer_available` and never retries: one user click = one
   travel. The refresh is the site's own one-listing read, the same request
-  the user's own Refresh click makes. The hotkey never re-travels: it only
-  ever takes live alerts.
+  the user's own Refresh click makes. The hotkey re-travels too, in one
+  case only: a press that finds no live alert, while the traveled listing
+  is still pinned on the card (`alerts.traveled_display_seconds` since its
+  last travel; a failed travel drops it, as it drops the overlay's pin).
+  This exists because a travel pressed inside a map does not go off. The
+  site still marks the button used, and the second press used to be ignored
+  as "no active alert". A live alert always takes the press first. The same
+  2 s gap applies: a press within it logs `hotkey_noop` `just_traveled`.
+  A re-travel by hotkey logs `hotkey_press` with `retravel: true`. On the
+  card, the TELEPORT button reads TRAVELING… (inert) for the first 2 s after
+  a travel, then TELEPORT AGAIN (clickable). Its keycap shows only when the
+  hotkey would do the same, i.e. no live alert is queued.
 
 ## Automatic travel and purchase (opt-in)
 

@@ -23,7 +23,7 @@ from tkinter import font as tkfont
 
 from sniper import __version__, browser, paths, presets
 from sniper import icon as app_icon
-from sniper.alerts import AlertView, alert_sound
+from sniper.alerts import RETRAVEL_GAP_S, AlertView, alert_sound
 from sniper.bus import (
     AlertsChanged,
     AreaEntered,
@@ -704,7 +704,7 @@ SIZE_LOG_SETTLE_MS = 700
 FAIL_TEXT = {
     "row_gone": "listing is gone from the trade page",
     "item_no_longer_available": "item already sold",
-    "already_clicked": "already traveled - click the listing again to re-travel",
+    "already_clicked": "already traveled - press TELEPORT again to re-travel",
     "button_missing": "no Travel button on that listing",
     # re-travel (a traveled listing clicked again): refresh the row, click once
     "retravel_busy": "still refreshing that listing",
@@ -1026,6 +1026,7 @@ class Overlay:
         # for traveled_display_seconds instead of vanishing instantly
         self._pinned_top: AlertView | None = None
         self._pinned_until = 0.0
+        self._pinned_at = 0.0  # when it was traveled to (TELEPORT AGAIN after RETRAVEL_GAP_S)
         self._pin_token = 0
         # shared Font objects, keyed by (family, base size, weight):
         # Ctrl+/Ctrl- rescale every widget through them (see _zoom)
@@ -2316,7 +2317,8 @@ class Overlay:
     def _pin_top(self, view: AlertView) -> None:
         """Sets pin state only; the caller (drain) renders once per batch."""
         self._pinned_top = view
-        self._pinned_until = time.monotonic() + self._config.alerts.traveled_display_seconds
+        self._pinned_at = time.monotonic()
+        self._pinned_until = self._pinned_at + self._config.alerts.traveled_display_seconds
         self._pin_token += 1
         token = self._pin_token
 
@@ -2325,7 +2327,18 @@ class Overlay:
                 self._pinned_top = None
                 self._render_alerts()
 
+        def offer_again() -> None:
+            # TRAVELING... -> TELEPORT AGAIN once a press is no double-tap
+            if token == self._pin_token and self._pinned_top is not None:
+                self._render_alerts()
+
         self._root.after(int(self._config.alerts.traveled_display_seconds * 1000), unpin)
+        self._root.after(int(RETRAVEL_GAP_S * 1000) + 50, offer_again)
+
+    def _retravel_ready(self) -> bool:
+        """The pinned listing may be traveled to again: past the double-tap
+        window since its travel (the app applies the same RETRAVEL_GAP_S)."""
+        return self._pinned_top is not None and time.monotonic() - self._pinned_at >= RETRAVEL_GAP_S
 
     def _paint_cell(self, key: str, bg: str, cap_fg: str = DIM) -> None:
         self._stat_cells[key].config(bg=bg)
@@ -2512,15 +2525,26 @@ class Overlay:
         event("clock_skew", behind_s=round(-lag_ms / 1000, 1), note="latency readings unusable")
 
     def _set_travel_button(
-        self, has_target: bool, pinned: bool, jackpot: _Tier | None = None
+        self,
+        has_target: bool,
+        pinned: bool,
+        jackpot: _Tier | None = None,
+        again: bool = False,
+        key_too: bool = True,
     ) -> None:
-        """Three states: armed (shows the hotkey as a keycap), already
-        traveling, and nothing to travel to. Armed on a jackpot it takes the
-        tier's colour like the rest of the card."""
-        self._travel_enabled = has_target and not pinned
+        """Four states: armed (shows the hotkey as a keycap), just traveled
+        (TRAVELING..., inert), TELEPORT AGAIN (the pinned listing, once a
+        press is no double-tap: the tab refreshes the row and travels once),
+        and nothing to travel to. The keycap shows only when the hotkey would
+        do the same (`key_too`: with a live alert queued, the hotkey takes
+        that instead). Armed on a jackpot it takes the tier's colour like the
+        rest of the card."""
+        self._travel_enabled = has_target and (not pinned or again)
         self._travel_jackpot = jackpot if self._travel_enabled else None
-        self._travel_text.config(text="TRAVELING…" if pinned else "TELEPORT")
-        if self._travel_enabled:
+        self._travel_text.config(
+            text=("TELEPORT AGAIN" if again else "TRAVELING…") if pinned else "TELEPORT"
+        )
+        if self._travel_enabled and (key_too or not pinned):
             self._travel_key.config(text=self._travel_keys())
             self._travel_key.pack(side="left", padx=(0, 10))
         else:
@@ -3607,7 +3631,13 @@ class Overlay:
         self._set_stats(top)
         self._set_age(top.index_lag_ms)
         self._set_stash(top.stash, top.listing_id)
-        self._set_travel_button(has_target=True, pinned=pinned is not None, jackpot=tier)
+        self._set_travel_button(
+            has_target=True,
+            pinned=pinned is not None,
+            jackpot=tier,
+            again=self._retravel_ready(),
+            key_too=not self._alerts,
+        )
         for label, note, mult in top.pairings:
             row = tk.Frame(self._pairings, bg=PAIR_BG)
             row.pack(fill="x", pady=(0, 2))
@@ -5631,7 +5661,10 @@ class Overlay:
             "Travel to the seller's hideout, the same as pressing "
             f"{self._travel_keys()}. One click or press sends exactly one travel; buy "
             "the map from Faustus when you arrive. Clicking the reward name or the "
-            "numbers does the same. Only works while Path of Exile is running.",
+            "numbers does the same. Only works while Path of Exile is running. After "
+            "a travel it reads TELEPORT AGAIN while the listing stays on the card: if "
+            "the travel did not go off (pressed inside a map), click it or press the "
+            "hotkey again and the trade tab refreshes the listing and travels once more.",
         )
 
     def _jackpot_help(self):

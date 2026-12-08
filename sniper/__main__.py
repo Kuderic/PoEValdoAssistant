@@ -21,7 +21,7 @@ from collections import OrderedDict
 from pathlib import Path
 
 from sniper import __version__, logging_setup, paths, pricecache
-from sniper.alerts import AlertStore
+from sniper.alerts import RETRAVEL_GAP_S, AlertStore
 from sniper.auto import (
     BUY_MIN_DELAY_S,
     HIDEOUT_COMMAND,
@@ -84,9 +84,6 @@ WARMUP_STALL_S = 90.0
 # identified fallback takes about three minutes. Past it, listings are judged
 # on the poe.ninja fallback, so a broken pricer cannot hide a reward forever.
 MIDSESSION_HOLD_S = 300.0
-# A traveled listing clicked again sooner than this is a double-click, not a
-# request to travel again (see App.travel_listing).
-RETRAVEL_GAP_S = 2.0
 # traveled listings remembered for re-travel; matches the _recent cap
 RECENT_CAP = 200
 
@@ -150,6 +147,14 @@ class App:
         # click in the tab), but not within RETRAVEL_GAP_S: a double-click
         # must not fire a second travel on top of the first.
         self._traveled_at: dict[str, float] = {}
+        # The listing the overlay keeps pinned on its card after a travel,
+        # and until when (alerts.traveled_display_seconds; a failed travel
+        # drops it, as the overlay drops its pin). While it shows, a hotkey
+        # press with no live alert waiting re-travels it: a travel pressed
+        # inside a map does not go off, and the second press used to be
+        # ignored as "no active alert".
+        self._pin_lid: str | None = None
+        self._pin_until = 0.0
         # Startup warm-up: until a reward has a primary (trade/manual) price,
         # its listings are held rather than judged against poe.ninja's
         # inaccurate per-map median. Disabled outright when trade pricing is
@@ -368,6 +373,8 @@ class App:
                 "Auto buy cancelled: the listing is gone",
                 result.listing_id,
             )
+        if not result.ok and result.listing_id == self._pin_lid:
+            self._pin_lid = None  # the overlay drops its pin on this too
         if self._auto_travel_id == result.listing_id:
             if not result.ok:
                 event(
@@ -770,6 +777,10 @@ class App:
             self.bus.put(HotkeyPressed())  # overlay comes forward if set to
         alert = self.store.consume_best()
         self._push_alerts(new_alert=False)
+        if alert is None and (lid := self._pinned_listing()) is not None:
+            # no live alert: the press is for the listing still on the card
+            await self._retravel(lid, slot=slot)
+            return
         if alert is None:
             event("hotkey_noop", reason="no_active_alert", slot=slot)
             if self.bus:
@@ -793,8 +804,6 @@ class App:
         refreshes that row (the site disables a used Travel button until
         then) and clicks Travel once. Still one click = one travel; nothing
         repeats without another click."""
-        import time
-
         from sniper.alerts import Alert
 
         if not self.watcher.running.is_set():
@@ -802,34 +811,8 @@ class App:
             if self.bus:
                 self.bus.put(ClickOutcome(listing_id, False, "PoE not running - click ignored"))
             return
-        traveled_at = self._traveled_at.get(listing_id)
-        if traveled_at is not None:
-            if time.monotonic() - traveled_at < RETRAVEL_GAP_S:
-                event("travel_click_noop", reason="just_traveled", listing_id=listing_id)
-                if self.bus:
-                    self.bus.put(
-                        ClickOutcome(
-                            listing_id, False, "travel just sent - click again to re-travel"
-                        )
-                    )
-                return
-            decision = self._recent.get(listing_id)
-            if decision is None:
-                event("travel_click_noop", reason="listing_unknown", listing_id=listing_id)
-                if self.bus:
-                    self.bus.put(ClickOutcome(listing_id, False, "listing no longer tracked"))
-                return
-            now = time.monotonic()
-            alert = Alert(decision=decision, created_monotonic=now, expires_at_monotonic=now)
-            event(
-                "travel_click",
-                listing_id=listing_id,
-                key=decision.key,
-                verdict=decision.verdict,
-                net_div=round(decision.net_div or 0, 2),
-                retravel=True,
-            )
-            await self._travel(alert, retravel=True)
+        if listing_id in self._traveled_at:
+            await self._retravel(listing_id)
             return
         alert = self.store.consume(listing_id)
         self._push_alerts(new_alert=False)
@@ -851,11 +834,54 @@ class App:
         )
         await self._travel(alert)
 
-    async def _travel(self, alert, retravel: bool = False, auto: bool = False) -> None:
-        import time
+    def _pinned_listing(self) -> str | None:
+        """The traveled listing the overlay's card still shows, if any."""
+        if self._pin_lid is not None and time.monotonic() < self._pin_until:
+            return self._pin_lid
+        return None
 
+    async def _retravel(self, listing_id: str, slot: str | None = None) -> None:
+        """Travel again to a listing already traveled to: the tab refreshes
+        that row (the site disables a used Travel button until then) and
+        clicks Travel once. `slot` is the hotkey pressed, None for an overlay
+        click. One input = one travel: a repeat within RETRAVEL_GAP_S is a
+        double-tap and does nothing, and nothing repeats without a new input."""
+        from sniper.alerts import Alert
+
+        by_key = slot is not None
+        noop = "hotkey_noop" if by_key else "travel_click_noop"
+        where = {"slot": slot} if by_key else {}
+        if time.monotonic() - self._traveled_at.get(listing_id, 0.0) < RETRAVEL_GAP_S:
+            event(noop, reason="just_traveled", listing_id=listing_id, **where)
+            if self.bus:
+                again = "press" if by_key else "click"
+                text = f"travel just sent - {again} again to re-travel"
+                self.bus.put(ClickOutcome(listing_id, False, text))
+            return
+        decision = self._recent.get(listing_id)
+        if decision is None:
+            event(noop, reason="listing_unknown", listing_id=listing_id, **where)
+            if self.bus:
+                self.bus.put(ClickOutcome(listing_id, False, "listing no longer tracked"))
+            return
+        now = time.monotonic()
+        alert = Alert(decision=decision, created_monotonic=now, expires_at_monotonic=now)
+        event(
+            "hotkey_press" if by_key else "travel_click",
+            listing_id=listing_id,
+            key=decision.key,
+            verdict=decision.verdict,
+            net_div=round(decision.net_div or 0, 2),
+            retravel=True,
+            **where,
+        )
+        await self._travel(alert, retravel=True)
+
+    async def _travel(self, alert, retravel: bool = False, auto: bool = False) -> None:
         lid = alert.decision.listing.listing_id
         self._traveled_at[lid] = time.monotonic()
+        self._pin_lid = lid
+        self._pin_until = self._traveled_at[lid] + self.config.alerts.traveled_display_seconds
         if len(self._traveled_at) > RECENT_CAP:
             self._traveled_at.pop(next(iter(self._traveled_at)))
         if self.bus:

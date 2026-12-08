@@ -408,6 +408,14 @@ the loading screen, then you buy manually at Faustus. The hotkey works even
 while you hold Shift, Ctrl or another key, and holding it down counts as one
 press.
 
+**Travel didn't go off?** For example, you pressed it inside a map. While the
+listing is still on the card, the button reads **TELEPORT AGAIN**: click it,
+or press the hotkey again. The trade tab refreshes that listing (the site
+disables a Travel button once used) and travels once more. A press within
+2 s of the travel counts as a double-tap and is ignored. If a new alert has
+arrived in the meantime, the hotkey takes that one instead, and the keycap
+disappears from TELEPORT AGAIN to show it.
+
 Want a second teleport key (say one on a mouse button bound to a key)? Set
 **Second hotkey** in ⚙ Settings → Travel. It does exactly what the hotkey
 does: one press, one travel. It can't share the hotkey's key or the

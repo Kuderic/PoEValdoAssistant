@@ -30,6 +30,11 @@ from sniper.margin import is_jackpot, net_yield
 from sniper.models import Decision
 
 _CONSUMED_CAP = 200
+# A traveled listing asked for again sooner than this (a click or a hotkey
+# press) is a double-tap, not a request to travel again: see App._retravel.
+# The overlay's TELEPORT button reads TRAVELING... for this long, then
+# TELEPORT AGAIN.
+RETRAVEL_GAP_S = 2.0
 
 
 @dataclass(frozen=True)

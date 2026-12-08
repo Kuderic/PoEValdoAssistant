@@ -47,11 +47,11 @@ async def test_press_clicks_best_then_second_press_noops(monkeypatch):
     assert clicks == ["best"]
     assert focused == ["Path of Exile"]
 
-    await app.hotkey_pressed()  # consume=all: store cleared, press is a no-op
+    await app.hotkey_pressed()  # consume=all: store cleared; a double-tap
     assert clicks == ["best"]
 
     outcomes = [e for e in bus.drain() if isinstance(e, ClickOutcome)]
-    assert outcomes and "no active alert" in outcomes[-1].reason
+    assert outcomes and "travel just sent - press again" in outcomes[-1].reason
 
 
 async def test_consume_top_allows_runner_up_on_next_press(monkeypatch):
@@ -161,15 +161,76 @@ async def test_a_hotkey_travel_can_be_re_traveled_by_click(monkeypatch):
     assert clicks == ["snipe", "snipe (retravel)"]
 
 
-async def test_the_hotkey_never_re_travels(monkeypatch):
-    """One press takes a live alert or nothing: a traveled listing is gone
-    from the store, so a later press cannot send it again."""
+async def test_a_second_press_re_travels_the_listing_on_the_card(monkeypatch):
+    """A travel pressed inside a map does not go off, and the site then
+    disables that Travel button. A new press while the card still shows the
+    listing asks the tab to refresh the row and travel once."""
     app, bus, clicks, focused = build_app(monkeypatch)
     feed(app, "snipe", 100)
     await app.hotkey_pressed()
     let_the_double_click_window_pass(app, "snipe")
+    await app.hotkey_pressed("secondary")
+    assert clicks == ["snipe", "snipe (retravel)"]
+    # a double-tap of that press does not send a third
+    await app.hotkey_pressed()
+    assert clicks == ["snipe", "snipe (retravel)"]
+    let_the_double_click_window_pass(app, "snipe")
+    await app.hotkey_pressed()
+    assert clicks == ["snipe", "snipe (retravel)", "snipe (retravel)"]
+
+
+async def test_a_double_tap_never_re_travels(monkeypatch):
+    app, bus, clicks, focused = build_app(monkeypatch)
+    feed(app, "snipe", 100)
+    await app.hotkey_pressed()
     await app.hotkey_pressed()
     assert clicks == ["snipe"]
+
+
+async def test_a_live_alert_takes_the_press_before_a_re_travel(monkeypatch):
+    app, bus, clicks, focused = build_app(monkeypatch)
+    feed(app, "snipe", 100)
+    await app.hotkey_pressed()
+    feed(app, "next", 100)
+    let_the_double_click_window_pass(app, "snipe")
+    await app.hotkey_pressed()
+    assert clicks == ["snipe", "next"]
+
+
+async def test_no_re_travel_once_the_card_lets_the_listing_go(monkeypatch):
+    app, bus, clicks, focused = build_app(monkeypatch)
+    feed(app, "snipe", 100)
+    await app.hotkey_pressed()
+    let_the_double_click_window_pass(app, "snipe")
+    app._pin_until -= app.config.alerts.traveled_display_seconds  # unpinned
+    await app.hotkey_pressed()
+    assert clicks == ["snipe"]
+    outcomes = [e for e in bus.drain() if isinstance(e, ClickOutcome)]
+    assert "no active alert" in outcomes[-1].reason
+
+
+async def test_a_failed_travel_is_not_re_traveled_by_the_hotkey(monkeypatch):
+    app, bus, clicks, focused = build_app(monkeypatch)
+    feed(app, "snipe", 100)
+    await app.hotkey_pressed()
+    click_result(app, "snipe", False, "item_no_longer_available")
+    let_the_double_click_window_pass(app, "snipe")
+    await app.hotkey_pressed()
+    assert clicks == ["snipe"]
+
+
+async def test_a_hotkey_re_travel_is_logged_as_one(monkeypatch):
+    logged = []
+    monkeypatch.setattr("sniper.__main__.event", lambda name, **f: logged.append((name, f)))
+    app, bus, clicks, focused = build_app(monkeypatch)
+    feed(app, "snipe", 100)
+    await app.hotkey_pressed()
+    let_the_double_click_window_pass(app, "snipe")
+    await app.hotkey_pressed("secondary")
+    presses = [f for name, f in logged if name == "hotkey_press"]
+    assert presses[-1]["retravel"] is True
+    assert presses[-1]["slot"] == "secondary"
+    assert presses[-1]["listing_id"] == "snipe"
 
 
 async def test_travel_emits_traveled_view_with_mods(monkeypatch):
