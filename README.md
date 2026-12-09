@@ -474,6 +474,14 @@ auto_travel:
 - **One at a time, with a brake.** `cooldown_s` allows at most one automatic
   travel per interval. A better alert (higher tier, then higher score)
   arriving during the short `delay_s` replaces the one still queued.
+- **Turns itself off when you are away.** After `max_unattended` (2 by
+  default) automatic travels with no keyboard or mouse input from you in
+  between, auto travel switches off: the button goes to **AUTO OFF**, the
+  status line says why, and the change is saved. The last travel's purchase
+  still finishes and returns you home, so you are not left in a stranger's
+  hideout. Any key press, click or mouse move resets the count. The app's
+  own input (focusing the game, the Ctrl+clicks, typing `/hideout`) does
+  not. Click **AUTO OFF** to switch it back on. `0` turns the brake off.
 - **Buying** waits for PoE's client log to report the seller's hideout, waits
   `buy_delay_s` for the loading screen, then **spams Ctrl+left-click** on the
   item's cell every `buy_click_interval_s` (0.5s by default). It keeps
@@ -492,7 +500,8 @@ auto_travel:
   survive restarts and win over `config.yaml`.
 - **Every action is logged**: `auto_travel_scheduled`, `auto_travel`,
   `auto_buy_armed`, `auto_buy_scheduled`, `auto_buy` (with `ok` and the click
-  coordinates), plus the `auto_*_skipped` reasons.
+  coordinates), `auto_travel_braked` and `auto_unattended_reset`, plus the
+  `auto_*_skipped` reasons.
 
 Only the auto-travel path can click or type without you. The hotkey, the
 overlay clicks and every other rule are unchanged.
@@ -736,6 +745,7 @@ them when you know better than the market average, e.g. right after a patch.
 | `auto_travel.buy` / `.buy_delay_s` | Ctrl+left-click the item's cell at Faustus after the hideout loads (off) / how long to wait first (3s; below 1.5 is treated as 1.5) |
 | `auto_travel.buy_click_interval_s` | How often the buy Ctrl+left-click repeats (0.5s; minimum 0.1) |
 | `auto_travel.return_after_s` | Keep clicking this long after the first click, then type `/hideout` (8s; 0 = one click, no return) |
+| `auto_travel.max_unattended` | Switch auto travel off after this many automatic travels with no keyboard or mouse input from you (2; 0 = never). Also in ⚙ Settings → Travel |
 | `auto_travel.include_generic` | Let non-Valdo live-search hits auto-travel too (off) |
 | `alerts.expiry_seconds` | How long an alert stays travel-able (16) |
 | `alerts.volume` | 0.0–1.0, also in the ⚙ panel |

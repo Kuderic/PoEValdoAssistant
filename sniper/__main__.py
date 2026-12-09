@@ -39,6 +39,7 @@ from sniper.bus import (
     AlertsChanged,
     AreaEntered,
     AutoAction,
+    AutoSwitched,
     Bus,
     ClickOutcome,
     ClientLogStatus,
@@ -68,6 +69,7 @@ from sniper.logging_setup import event
 from sniper.models import ClickResult, Decision
 from sniper.modrules import ModRules
 from sniper.ninja import NinjaBackoff, NinjaClient
+from sniper.playerinput import InputWatch
 from sniper.prices import PriceBook
 from sniper.server import SniperServer
 from sniper.shopgrid import DEFAULT_GRID, SHOP_OVERLAY_NAME, load_saved
@@ -86,6 +88,8 @@ WARMUP_STALL_S = 90.0
 MIDSESSION_HOLD_S = 300.0
 # traveled listings remembered for re-travel; matches the _recent cap
 RECENT_CAP = 200
+# how often the AFK brake looks for keyboard/mouse input (playerinput)
+INPUT_POLL_S = 0.25
 
 
 class App:
@@ -122,6 +126,13 @@ class App:
         # Opt-in automatic travel/purchase (config.auto_travel). Off by
         # default; the settings panel swaps it live.
         self.auto: AutoTravelConfig = config.auto_travel
+        # AFK brake (auto_travel.max_unattended): automatic travels since the
+        # player last touched the keyboard or mouse, and the input watch that
+        # notices when they do (input_watch_loop). When the brake trips, the
+        # last travel's purchase may still finish: _auto_finish_id.
+        self._auto_unattended = 0
+        self._input_watch = InputWatch()
+        self._auto_finish_id: str | None = None
         self._auto_task: asyncio.Task | None = None
         self._auto_pending_id: str | None = None
         self._auto_pending_decision: Decision | None = None
@@ -422,6 +433,10 @@ class App:
     def set_auto_travel(self, auto: AutoTravelConfig) -> None:
         """Settings panel: swap the opt-in automation live (asyncio thread)."""
         self.auto = auto
+        # a change by the player: they are here, and their switch wins over
+        # a purchase the AFK brake let finish
+        self._player_active("settings")
+        self._auto_finish_id = None
         if not auto.enabled:
             for task in (self._auto_task, self._auto_buy_task):
                 if task is not None:
@@ -434,6 +449,56 @@ class App:
             self._auto_buy_id = None
             self._auto_travel_id = None
         event("auto_travel_updated", **auto_travel_to_mapping(auto))
+
+    def _player_active(self, source: str) -> None:
+        """The player gave input: the AFK brake's count starts over."""
+        if self._auto_unattended:
+            event("auto_unattended_reset", after=self._auto_unattended, source=source)
+        self._auto_unattended = 0
+
+    async def input_watch_loop(self) -> None:
+        """Notice keyboard/mouse input from the player (not the app's own
+        injected input) for the AFK brake. One cheap syscall per tick."""
+        while True:
+            await asyncio.sleep(INPUT_POLL_S)
+            try:
+                if self._input_watch.poll():
+                    self._player_active("input")
+            except Exception as e:  # never let the watch kill the app
+                event("input_watch_error", error=repr(e))
+
+    def _count_auto_travel(self, listing_id: str, key: str) -> None:
+        """One more automatic travel without the player. At
+        auto_travel.max_unattended of them, switch auto travel off. The
+        purchase this travel armed still finishes, so the player is not left
+        standing in a stranger's hideout; nothing travels by itself again
+        until they switch it back on."""
+        self._auto_unattended += 1
+        limit = self.auto.max_unattended
+        if not limit or self._auto_unattended < limit:
+            return
+        from dataclasses import replace
+
+        jumps = self._auto_unattended
+        self.auto = replace(self.auto, enabled=False)
+        self._auto_finish_id = listing_id if self.auto.buy else None
+        self._auto_unattended = 0
+        event("auto_travel_braked", listing_id=listing_id, unattended=jumps)
+        self._auto_note(
+            "off",
+            f"AUTO OFF · {jumps} auto travels with no input from you",
+            listing_id,
+            key,
+        )
+        if self.bus:
+            self.bus.put(AutoSwitched(enabled=False, reason="unattended"))
+
+    def _buy_allowed(self, listing_id: str) -> bool:
+        """Auto buy may go on: switched on, or this is the purchase of the
+        travel that tripped the AFK brake."""
+        if not self.auto.buy:
+            return False
+        return self.auto.enabled or listing_id == self._auto_finish_id
 
     def _schedule_auto(self, decision: Decision) -> None:
         """Queue one automatic travel for a just-raised alert when the
@@ -523,7 +588,8 @@ class App:
             self._auto_note(
                 "travel", f"AUTO TRAVEL · {alert.decision.key}", listing_id, alert.decision.key
             )
-            await self._travel(alert, auto=True)
+            if await self._travel(alert, auto=True):
+                self._count_auto_travel(listing_id, alert.decision.key)
         except asyncio.CancelledError:
             event("auto_travel_cancelled", listing_id=listing_id)
             raise
@@ -583,7 +649,7 @@ class App:
             self._auto_purchase = None
             event("auto_buy_skipped", listing_id=pending.listing_id, reason="hideout_timeout")
             return
-        if not self.auto.enabled or not self.auto.buy:
+        if not self._buy_allowed(pending.listing_id):
             self._auto_purchase = None
             return
         try:
@@ -620,7 +686,7 @@ class App:
                 requested_s=round(self.auto.buy_delay_s, 2),
             )
             await asyncio.sleep(delay)
-            if not self.auto.enabled or not self.auto.buy:
+            if not self._buy_allowed(pending.listing_id):
                 event("auto_buy_skipped", listing_id=pending.listing_id, reason="disabled")
                 return
             if not self.watcher.running.is_set():
@@ -648,7 +714,7 @@ class App:
             clicks = 0
             click_failed = ""
             while True:
-                if not self.auto.enabled or not self.auto.buy:
+                if not self._buy_allowed(pending.listing_id):
                     click_failed = "disabled"
                     break
                 if not self.watcher.running.is_set():
@@ -697,7 +763,7 @@ class App:
             )
             if keep_s <= 0:
                 return
-            if not self.auto.enabled or not self.auto.buy:
+            if not self._buy_allowed(pending.listing_id):
                 return  # switched off mid-spam: do not drive the game further
             returned, detail = await loop.run_in_executor(None, self._return_to_hideout)
             event(
@@ -731,6 +797,8 @@ class App:
             if self._auto_buy_id == pending.listing_id:
                 self._auto_buy_id = None
                 self._auto_buy_task = None
+            if self._auto_finish_id == pending.listing_id:
+                self._auto_finish_id = None  # the brake's last purchase is done
 
     def _purchase_point(self, pending: PendingPurchase) -> tuple[int, int] | str:
         """Focus the game and map the item's cell to screen coordinates.
@@ -773,6 +841,7 @@ class App:
         opt-in auto_travel exception is separate). Runs on the asyncio loop,
         scheduled by the keyboard hook thread. `slot` names the key pressed
         (the hotkey or the second one) for the log; both do exactly the same."""
+        self._player_active("hotkey")
         if self.bus:
             self.bus.put(HotkeyPressed())  # overlay comes forward if set to
         alert = self.store.consume_best()
@@ -806,6 +875,7 @@ class App:
         repeats without another click."""
         from sniper.alerts import Alert
 
+        self._player_active("click")
         if not self.watcher.running.is_set():
             event("travel_click_ignored", reason="poe_not_running", listing_id=listing_id)
             if self.bus:
@@ -877,7 +947,8 @@ class App:
         )
         await self._travel(alert, retravel=True)
 
-    async def _travel(self, alert, retravel: bool = False, auto: bool = False) -> None:
+    async def _travel(self, alert, retravel: bool = False, auto: bool = False) -> bool:
+        """Send one click_travel; False when it could not be sent."""
         lid = alert.decision.listing.listing_id
         self._traveled_at[lid] = time.monotonic()
         self._pin_lid = lid
@@ -909,6 +980,7 @@ class App:
         await asyncio.get_running_loop().run_in_executor(
             None, focus_poe_window, self.config.game.window_title
         )
+        return ok
 
     # ------------------------------------------------------------ live tuning
 
@@ -1242,6 +1314,7 @@ class App:
             asyncio.create_task(self.expiry_loop(), name="alert-expiry"),
             asyncio.create_task(self.watcher.watch(on_game_change), name="game-watch"),
             asyncio.create_task(self.tab_freshness_loop(), name="tab-freshness"),
+            asyncio.create_task(self.input_watch_loop(), name="input-watch"),
         ]
         if self.config.updates.enabled:
             tasks.append(asyncio.create_task(self.update_loop(), name="updates"))

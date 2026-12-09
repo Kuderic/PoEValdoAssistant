@@ -818,6 +818,25 @@ Flow (`App._schedule_auto` → `_auto_travel_after` → `_travel(auto=True)`):
    buy) edits the config live and persists it under `auto_travel` in
    `scoring_overrides.yaml`.
 
+AFK brake (`auto_travel.max_unattended`, 2 by default; 0 = off). After
+that many automatic travels with no keyboard or mouse input from the
+player, the app switches auto travel off by itself
+(`App._count_auto_travel`). It logs `auto_travel_braked`, notes "AUTO OFF ·
+N auto travels with no input from you", and puts `AutoSwitched(enabled=False,
+reason="unattended")` on the bus. The overlay mirrors that on the AUTO
+button and in the panel and saves it, without sending it back. The travel
+that trips the brake keeps its armed purchase (`_auto_finish_id`, checked by
+`_buy_allowed`), so the player is not left in a stranger's hideout. A
+switch by the player (`set_auto_travel`) clears that. Input comes from
+`sniper.playerinput`: `InputWatch.poll`, run every 0.25 s by
+`App.input_watch_loop`, compares GetLastInputInfo's stamp. A mouse move
+counts, and nothing is hooked. Input the app synthesizes runs inside
+`playerinput.injecting()`: the focus ALT tap, the Ctrl+clicks and
+`/hideout`. Input stamped inside one of those spans (plus 0.3 s) is not the
+player's. A hotkey press, an overlay travel click and any panel change also
+reset the count. A player input that lands within a poll of an injection
+can be masked, but the player's next input is not.
+
 Deliberate limits: the click loop is capped at 200 clicks, there is no
 retry after a failure, no purchase confirmation, and no click while PoE is
 not running or not focused (each click re-focuses first). A delay below 1.5s

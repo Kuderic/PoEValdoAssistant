@@ -159,6 +159,11 @@ auto_travel:
   # Counted from the FIRST click: keep clicking for this long, then type
   # /hideout to return to your own hideout. 0 = one click and no return.
   return_after_s: 8
+  # AFK brake: after this many automatic travels with no keyboard or mouse
+  # input from you in between, auto travel switches itself off (the AUTO
+  # button goes to AUTO OFF; the last travel's purchase still finishes).
+  # 0 = never switch off.
+  max_unattended: 2
 
 ninja:
   enabled: true

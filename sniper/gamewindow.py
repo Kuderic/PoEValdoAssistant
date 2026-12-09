@@ -213,8 +213,11 @@ def focus_poe_window(title: str) -> bool:
         # benign ALT tap so Windows lets a background process take foreground
         import win32api
 
-        win32api.keybd_event(win32con.VK_MENU, 0, 0, 0)
-        win32api.keybd_event(win32con.VK_MENU, 0, win32con.KEYEVENTF_KEYUP, 0)
+        from sniper.playerinput import injecting
+
+        with injecting():  # not the player's input (auto travel's brake)
+            win32api.keybd_event(win32con.VK_MENU, 0, 0, 0)
+            win32api.keybd_event(win32con.VK_MENU, 0, win32con.KEYEVENTF_KEYUP, 0)
         win32gui.SetForegroundWindow(hwnd)
     except Exception as e:
         stop_taskbar_flash(hwnd)  # a refused request flashes it instead

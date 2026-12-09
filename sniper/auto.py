@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from sniper.config import AutoTravelConfig
 from sniper.gamewindow import GameRect
 from sniper.margin import net_yield
+from sniper.playerinput import injecting
 from sniper.shopgrid import ShopGrid, cell_box
 
 # Alert tiers, lowest first; a higher tier wins when two alerts compete for
@@ -110,6 +111,13 @@ def cell_click_screen(rect: GameRect, grid: ShopGrid, x: int, y: int) -> tuple[i
 
 
 def click_screen(x: int, y: int, ctrl: bool = True) -> bool:
+    """Move the pointer to (x, y) and click once, holding Ctrl by default
+    (see _click_screen). Marked as the app's own input (playerinput)."""
+    with injecting():
+        return _click_screen(x, y, ctrl)
+
+
+def _click_screen(x: int, y: int, ctrl: bool) -> bool:
     """Move the pointer to (x, y) and click once, holding Ctrl by default.
 
     Faustus' Merchant window buys on a Ctrl+left click (the same gesture a
@@ -142,6 +150,13 @@ def click_screen(x: int, y: int, ctrl: bool = True) -> bool:
 
 
 def type_chat_command(command: str) -> bool:
+    """Open PoE's chat, type `command`, and press Enter (see _type_chat_command).
+    Marked as the app's own input (playerinput)."""
+    with injecting():
+        return _type_chat_command(command)
+
+
+def _type_chat_command(command: str) -> bool:
     """Open PoE's chat, type `command`, and press Enter. Windows only.
 
     Used for `/hideout` after an automatic purchase. VkKeyScanW maps each

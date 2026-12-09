@@ -28,6 +28,7 @@ from sniper.bus import (
     AlertsChanged,
     AreaEntered,
     AutoAction,
+    AutoSwitched,
     Bus,
     ClickOutcome,
     ClientLogStatus,
@@ -184,7 +185,9 @@ HELP = {
         "Auto travel",
         "The auto travel master switch (Settings > Travel > Auto travel & buy). "
         "ON: matching alerts travel without a key press, and buy at Faustus if "
-        "that is set up. OFF: nothing travels by itself. Click to switch; saved.",
+        "that is set up. OFF: nothing travels by itself. Click to switch; saved. "
+        "It turns itself OFF after 2 automatic travels with no keyboard or mouse "
+        "input from you (Turn off after N unattended, in the same card).",
     ),
     "version": (
         "Version",
@@ -1889,6 +1892,8 @@ class Overlay:
                 self._popup_expand("hotkey")
             elif isinstance(ev, PopupKeyPressed):
                 self._popup_dismiss("key")
+            elif isinstance(ev, AutoSwitched):
+                self._auto_switched(ev)
             elif isinstance(ev, AutoAction):
                 if ev.text:
                     fg = (
@@ -4497,6 +4502,15 @@ class Overlay:
             "many listings arrive. A safety brake, not a queue.",
             search="auto travel cooldown rate limit automatic",
         )
+        auto_afk_e = field(
+            "Turn off after N unattended",
+            str(self._auto.max_unattended),
+            hint="AFK brake: after this many automatic travels with no\n"
+            "keyboard or mouse input from you, auto travel turns itself\n"
+            "off (AUTO OFF). The last one's purchase still finishes.\n"
+            "0 = never.",
+            search="auto travel afk idle unattended brake turn off stop jumps",
+        )
         auto_buy_state = [self._auto.buy]
         card, r = next_row()
         auto_buy_hint = (
@@ -5087,6 +5101,7 @@ class Overlay:
                 new_auto_buy_delay = float(auto_buy_delay_e.get())
                 new_auto_buy_interval = float(auto_buy_interval_e.get())
                 new_auto_return_after = float(auto_return_after_e.get())
+                new_auto_afk = float(auto_afk_e.get())
                 # start from the pins already in force: a reward whose live
                 # search opened after this panel did has no row here, and
                 # must not be silently un-pinned by an unrelated edit
@@ -5160,6 +5175,9 @@ class Overlay:
             if not 0.0 <= new_auto_return_after <= 60.0:
                 note.config(text="Return to hideout must be 0-60 seconds", fg=BAD)
                 return
+            if not (new_auto_afk.is_integer() and 0 <= new_auto_afk <= 20):
+                note.config(text="Turn off after N unattended must be a whole 0-20", fg=BAD)
+                return
             new_popup_key = popup_key_e.get().strip()
             if new_popup_key:
                 popup_trigger = trigger_key(new_popup_key)
@@ -5221,6 +5239,7 @@ class Overlay:
                 buy_delay_s=new_auto_buy_delay,
                 buy_click_interval_s=new_auto_buy_interval,
                 return_after_s=new_auto_return_after,
+                max_unattended=int(new_auto_afk),
             )
             self._apply_auto(new_auto)
             bars = (
@@ -5314,6 +5333,7 @@ class Overlay:
             auto_buy_delay_e,
             auto_buy_interval_e,
             auto_return_after_e,
+            auto_afk_e,
             *entries.values(),
             *pair_entries.values(),
             *risk_entries.values(),
@@ -5715,6 +5735,22 @@ class Overlay:
         travel & buy. Applies at once and saves."""
         self._apply_auto(replace(self._auto, enabled=not self._auto.enabled))
         event("auto_travel_toggled", enabled=self._auto.enabled, source="strip")
+        if (
+            self._refresh_auto_panel is not None
+            and self._tune_window is not None
+            and self._tune_window.winfo_exists()
+        ):
+            self._refresh_auto_panel()
+        self._save_overrides()
+
+    def _auto_switched(self, ev: AutoSwitched) -> None:
+        """The app switched auto travel by itself (the AFK brake): show it
+        on the AUTO button and in the panel, and save it. Not sent back: the
+        app already has it."""
+        self._auto = replace(self._auto, enabled=ev.enabled)
+        self._auto_sent = replace(self._auto_sent, enabled=ev.enabled)
+        event("auto_travel_toggled", enabled=ev.enabled, source=ev.reason or "app")
+        self._show_auto_btn()
         if (
             self._refresh_auto_panel is not None
             and self._tune_window is not None

@@ -541,6 +541,10 @@ class AutoTravelConfig:
     # Keep clicking for this long after the first click, then type
     # /hideout. 0 = one click and no return.
     return_after_s: float = 8.0
+    # AFK brake: after this many automatic travels with no keyboard or mouse
+    # input from the player, auto travel switches itself off (the last one's
+    # purchase still finishes). 0 = never.
+    max_unattended: int = 2
 
 
 def auto_travel_to_mapping(cfg: AutoTravelConfig) -> dict:
@@ -556,6 +560,7 @@ def auto_travel_to_mapping(cfg: AutoTravelConfig) -> dict:
         "buy_delay_s": cfg.buy_delay_s,
         "buy_click_interval_s": cfg.buy_click_interval_s,
         "return_after_s": cfg.return_after_s,
+        "max_unattended": cfg.max_unattended,
     }
 
 
@@ -604,6 +609,7 @@ def auto_travel_from_mapping(raw, base: AutoTravelConfig | None = None) -> AutoT
             buy_delay_s=float(raw.get("buy_delay_s", base.buy_delay_s)),
             buy_click_interval_s=float(raw.get("buy_click_interval_s", base.buy_click_interval_s)),
             return_after_s=float(raw.get("return_after_s", base.return_after_s)),
+            max_unattended=_whole("max_unattended", raw.get("max_unattended", base.max_unattended)),
         )
     except (TypeError, ValueError) as e:
         raise ConfigError(f"config section 'auto_travel' is invalid: {e}") from None
@@ -619,7 +625,22 @@ def auto_travel_from_mapping(raw, base: AutoTravelConfig | None = None) -> AutoT
         raise ConfigError("auto_travel.buy_click_interval_s must be between 0.1 and 5 seconds")
     if not 0.0 <= cfg.return_after_s <= 60.0:
         raise ConfigError("auto_travel.return_after_s must be between 0 and 60 seconds")
+    if not 0 <= cfg.max_unattended <= 20:
+        raise ConfigError("auto_travel.max_unattended must be between 0 and 20 (0 = never)")
     return cfg
+
+
+def _whole(key: str, value) -> int:
+    """A whole number from YAML (2, 2.0, "2"); ValueError naming `key` otherwise."""
+    try:
+        if isinstance(value, bool):
+            raise ValueError
+        number = float(value)
+        if not number.is_integer():
+            raise ValueError
+    except (TypeError, ValueError):
+        raise ValueError(f"{key} must be a whole number, got {value!r}") from None
+    return int(number)
 
 
 @dataclass(frozen=True)

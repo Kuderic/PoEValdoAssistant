@@ -50,6 +50,16 @@ class HotkeyPressed:
 
 
 @dataclass(frozen=True)
+class AutoSwitched:
+    """The app switched auto travel on or off by itself (`reason`, e.g.
+    "unattended": the AFK brake). The overlay mirrors it on the AUTO button
+    and in the panel, and saves it."""
+
+    enabled: bool
+    reason: str = ""
+
+
+@dataclass(frozen=True)
 class AutoAction:
     """The opt-in automation did something (or skipped something). `kind` is
     one of scheduled | travel | buying | buy | armed | skip | error; `text`
