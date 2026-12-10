@@ -881,7 +881,8 @@ the command respects the active keyboard layout.
   `pygetwindow`/`pywin32`. Focus switching is a local OS action and is the
   only thing automated besides the single click bound to the press.
 - `hotkey.raise_overlay` (⚙ panel toggle, on by default): every press also
-  brings the overlay to the front, restoring it if minimized, via
+  brings the overlay to the front (a minimized overlay is restored only when
+  the press had a live alert, `HotkeyPressed.has_alert`), via
   `SetWindowPos(HWND_TOPMOST, SWP_NOACTIVATE)` / `SW_SHOWNOACTIVATE`
   (`gamewindow.raise_without_focus`) - never activating it, so the game
   keeps the keyboard. The press publishes `HotkeyPressed` on the bus first.

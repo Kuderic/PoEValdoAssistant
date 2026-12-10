@@ -1887,7 +1887,7 @@ class Overlay:
                 self._status_line.config(text=text, fg=GOOD if ev.ok else BAD)
             elif isinstance(ev, HotkeyPressed):
                 self._hide_fail()  # a new press: the old failure is news no more
-                if self._raise_on_hotkey:
+                if self._raise_on_hotkey and (ev.has_alert or not self._minimized()):
                     self._raise_overlay()
                 self._popup_expand("hotkey")
             elif isinstance(ev, PopupKeyPressed):
@@ -2587,6 +2587,12 @@ class Overlay:
     def _hide_fail(self) -> None:
         self._fail_token += 1
         self._fail_bar.pack_forget()
+
+    def _minimized(self) -> bool:
+        try:
+            return self._root.state() == "iconic"
+        except tk.TclError:
+            return False
 
     def _raise_overlay(self) -> None:
         """Bring the overlay forward (restoring it if minimized) without
@@ -4369,8 +4375,9 @@ class Overlay:
         raise_state = [self._raise_on_hotkey]
         card, r = next_row()
         raise_hint = (
-            "Every hotkey press also brings this window to the front,\n"
-            "restoring it if minimized. The game keeps the keyboard."
+            "Every hotkey press also brings this window to the front.\n"
+            "If minimized, only a press with a live alert restores it.\n"
+            "The game keeps the keyboard."
         )
         raise_name = row_label(card, r, "Bring overlay to front on press", raise_hint)
         raise_btn = tk.Label(card, bg=BOX, font=self._font("ui", 9), padx=8, cursor="hand2")

@@ -46,7 +46,10 @@ class GameStatus:
 @dataclass(frozen=True)
 class HotkeyPressed:
     """The travel hotkey was pressed (whatever it then does); lets the
-    overlay come to the front when the user has asked for that."""
+    overlay come to the front when the user has asked for that. A minimized
+    overlay is restored only when `has_alert` (a live alert was queued)."""
+
+    has_alert: bool = True
 
 
 @dataclass(frozen=True)

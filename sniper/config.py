@@ -311,8 +311,8 @@ class HotkeyConfig:
     # travel); empty = none. Its trigger key must differ from combo's.
     secondary: str = ""
     consume: str = "all"  # "all" | "top"
-    # bring the overlay to the front (restoring it if minimized) on every
-    # press, without taking focus from the game
+    # bring the overlay to the front on every press, without taking focus
+    # from the game (if minimized: only on a press with a live alert)
     raise_overlay: bool = True
 
 

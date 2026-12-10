@@ -842,9 +842,10 @@ class App:
         scheduled by the keyboard hook thread. `slot` names the key pressed
         (the hotkey or the second one) for the log; both do exactly the same."""
         self._player_active("hotkey")
-        if self.bus:
-            self.bus.put(HotkeyPressed())  # overlay comes forward if set to
         alert = self.store.consume_best()
+        if self.bus:
+            # overlay comes forward if set to (if minimized: only for an alert)
+            self.bus.put(HotkeyPressed(has_alert=alert is not None))
         self._push_alerts(new_alert=False)
         if alert is None and (lid := self._pinned_listing()) is not None:
             # no live alert: the press is for the listing still on the card

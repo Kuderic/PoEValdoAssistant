@@ -734,7 +734,7 @@ them when you know better than the market average, e.g. right after a patch.
 | `mod_warnings` | `block` rules — logged, never alerted, at any price |
 | `hotkey.combo` / `.consume` | Travel key (a key, a combo like `ctrl+f5`, or a mouse button: `mouse3`, `mouse4`, `mouse5`); `all` clears every alert per press, `top` keeps runners-up (a *failed* travel gives them back either way) |
 | `hotkey.secondary` | Optional second teleport key, same job as `combo` (one press = one travel); `""` (default) = none. Must not share `combo`'s key. Also in ⚙ Settings → Travel |
-| `hotkey.raise_overlay` | `true` (default): every press also brings the overlay to the front (restoring it if minimized) without taking focus from the game. `false` leaves it where it is. Also a toggle in ⚙ Settings |
+| `hotkey.raise_overlay` | `true` (default): every press also brings the overlay to the front without taking focus from the game. If the overlay is minimized, only a press with a live alert restores it. `false` leaves it where it is. Also a toggle in ⚙ Settings |
 | `window.always_on_top` | `true` (default): the overlay stays above every window, the game included. `false`: an ordinary window that goes behind whatever you click; an alert pop-up or the hotkey still brings it forward once, without taking focus. Also a toggle in ⚙ Settings → General |
 | `popup.enabled` / `.opacity` / `.dismiss_key` | Alert pop-up while minimized (on) / its opacity (0.8, from 0.2) / the key that minimizes it again (`esc`; empty = none). All three also in ⚙ Settings → General |
 | `shop_overlay.enabled` / `.seconds` | Outline the item in Faustus' shop after a travel (on) / for how long (60s). Toggle and calibration also in ⚙ Settings → Travel |
